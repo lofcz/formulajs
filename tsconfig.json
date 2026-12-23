@@ -1,10 +1,13 @@
 {
   "compilerOptions": {
     "allowJs": true,
-    "declaration": true,
-    "emitDeclarationOnly": true,
-    "outDir": "types",
-    "target": "ES6"
+    "target": "es2020",
+    "lib": ["es2020"],
+    "module": "esnext",
+    "moduleResolution": "bundler",
+    "rootDir": "src",
+    "strict": false,
+    "types": []
   },
-  "include": ["lib/cjs/index.cjs", "lib/esm/index.mjs"]
+  "include": ["src"]
 }

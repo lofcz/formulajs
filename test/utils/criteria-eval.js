@@ -1,4 +1,4 @@
-import { expect } from 'chai'
+import { describe, expect, it } from '@rstest/core'
 
 import * as criteriaEval from '../../src/utils/criteria-eval.js'
 

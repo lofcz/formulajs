@@ -20,7 +20,7 @@ case "${1:-}" in
   *)
     echo "Usage: bash scripts/bootstrap-publish-and-trust.sh [--dry-run]"
     echo "Publishes $PACKAGE if this version is missing on npm, then trusts $REPO $WORKFLOW."
-    echo "Requires npm >= 11.15 and an interactive terminal. Finished steps are skipped on a rerun."
+    echo "Requires Bun, npm >= 11.15 and an interactive terminal. Finished steps are skipped on a rerun."
     exit 0
     ;;
 esac
@@ -40,9 +40,18 @@ if [[ "$NAME" != "$PACKAGE" ]]; then
   exit 1
 fi
 
-echo "+ npm ci && npm run build"
-npm ci
-npm run build
+if ! command -v bun > /dev/null; then
+  echo "Bun is required: https://bun.sh" >&2
+  exit 1
+fi
+
+echo "+ bun install --frozen-lockfile, then lint, format check, type check, build and tests"
+bun install --frozen-lockfile
+bun run lint
+bun run format:check
+bun run typecheck
+bun run build
+bun run test
 
 if "$DRY_RUN"; then
   npm publish --dry-run --access public --registry="$REGISTRY"

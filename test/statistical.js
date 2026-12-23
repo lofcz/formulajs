@@ -1,4 +1,4 @@
-import { expect } from 'chai'
+import { describe, expect, it } from '@rstest/core'
 
 import * as error from '../src/utils/error.js'
 import * as mathTrig from '../src/math-trig.js'

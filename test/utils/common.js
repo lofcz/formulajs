@@ -1,4 +1,4 @@
-import { expect } from 'chai'
+import { describe, expect, it } from '@rstest/core'
 
 import * as error from '../../src/utils/error.js'
 import * as utils from '../../src/utils/common.js'
@@ -336,7 +336,7 @@ describe('Utils => Common', () => {
         expect(utils.parseDate(40729.1805555556).getTime()).to.equal(new Date('7/5/2011 04:20:00').getTime())
       })
 
-      xit('should parse non-iso formatted string', () => {
+      it.skip('should parse non-iso formatted string', () => {
         expect(utils.parseDate('2009-7-1').getTime()).to.equal(new Date(2009, 7 - 1, 1).getTime())
       })
 
@@ -369,7 +369,7 @@ describe('Utils => Common', () => {
         )
       })
 
-      xit('should parse date when day start with zero', () => {
+      it.skip('should parse date when day start with zero', () => {
         expect(utils.parseDate('2009-07-01').getTime()).to.equal(new Date(2009, 7 - 1, 1).getTime())
         expect(utils.parseDate('2020-05-02').getTime()).to.equal(new Date(2020, 5 - 1, 2).getTime())
       })

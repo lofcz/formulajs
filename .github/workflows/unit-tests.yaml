@@ -9,17 +9,25 @@ on:
     branches:
       - master
 
+permissions:
+  contents: read
+
 jobs:
   unit-tests:
     runs-on: ubuntu-latest
 
     steps:
-      - uses: actions/checkout@v3
-      - uses: actions/setup-node@v3
+      - uses: actions/checkout@v7
+      # The Bun version comes from packageManager in package.json.
+      - uses: oven-sh/setup-bun@v2
+      - uses: actions/setup-node@v7
         with:
-          node-version: 22
-      - run: npm ci
-      - run: npm run prettier
-      - run: npm run lint
-      - run: npm test
-      - run: TZ="America/Los_Angeles" npm test
+          node-version: 26
+          package-manager-cache: false
+      - run: bun install --frozen-lockfile
+      - run: bun run lint
+      - run: bun run format:check
+      - run: bun run typecheck
+      - run: bun run build
+      - run: bun run test
+      - run: TZ="America/Los_Angeles" bun run test

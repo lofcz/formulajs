@@ -924,7 +924,7 @@ export function LCM() {
     return o
   }
 
-  for (var i, j, n, d, r = 1; (n = o.pop()) !== undefined; ) {
+  for (var i, j, n, d, r = 1; (n = o.pop()) !== undefined;) {
     if (n === 0) {
       return 0
     }

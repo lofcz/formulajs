@@ -1,4 +1,4 @@
-import { expect } from 'chai'
+import { describe, expect, it } from '@rstest/core'
 
 import * as engineering from '../src/engineering.js'
 import * as error from '../src/utils/error.js'

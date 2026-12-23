@@ -1,4 +1,4 @@
-import { expect } from 'chai'
+import { describe, expect, it } from '@rstest/core'
 
 import * as error from '../src/utils/error.js'
 import * as lookup from '../src/lookup-reference.js'
@@ -3167,7 +3167,7 @@ describe('Lookup Reference', () => {
       })
     })
 
-    describe('with a resultArray', () => {
+    it('with a resultArray', () => {
       expect(lookup.LOOKUP('Jack', ['Jim', 'Jack', 'Franck'], ['blue', 'yellow', 'red'])).to.equal('yellow')
       expect(lookup.LOOKUP('Jack', [['Jim'], ['Jack'], ['Franck']], [['blue'], ['yellow'], ['red']])).to.equal('yellow')
       expect(lookup.LOOKUP('Jamie', ['Jim', 'Jack', 'Franck'], ['blue', 'yellow', 'red'])).to.equal('red')

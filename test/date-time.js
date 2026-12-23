@@ -1,4 +1,4 @@
-import { expect } from 'chai'
+import { beforeEach, describe, expect, it } from '@rstest/core'
 
 import * as dateTime from '../src/date-time.js'
 import * as error from '../src/utils/error.js'
@@ -42,7 +42,7 @@ describe('Date & Time', () => {
       expect(dateTime.DATE(2008, 2, 29)).to.equal(39507)
     })
 
-    xit('should be Excel behaviour, but we do not want to recreate it', () => {
+    it.skip('should be Excel behaviour, but we do not want to recreate it', () => {
       expect(dateTime.DATE(1899, 1, 1).getFullYear()).to.equal(3799)
     })
   })

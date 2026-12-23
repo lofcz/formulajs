@@ -667,6 +667,15 @@ describe('Financial', () => {
     expect(financial.PV('invalid', 2 * 12, 1000, 10000, 1)).to.equal(error.value)
   })
 
+  it('RATE returns a numeric error when it does not converge', () => {
+    // a loan paid weekly for 30 years, at 6.5 %
+    const weekly = financial.PMT(0.065 / 52, 1560, 300000)
+    expect(financial.RATE(1560, weekly, 300000)).to.equal(error.num)
+    expect(financial.RATE(1560, weekly, 300000, 0, 0, 0.002)).to.approximately(0.065 / 52, 1e-12)
+    expect(financial.RATE(12, -1, 100, 0, 0, 1e100)).to.equal(error.num)
+    expect(financial.RATE(360, financial.PMT(0.065 / 12, 360, 300000), 300000)).to.approximately(0.065 / 12, 1e-12)
+  })
+
   it('RATE', () => {
     expect(financial.RATE(2 * 12, -1000, -10000, 100000)).to.approximately(0.06517891177181546, 1e-9)
     expect(financial.RATE(2 * 12, -1000, -10000, 100000, 0, 0.1)).to.approximately(0.06517891177181533, 1e-9)

@@ -494,6 +494,20 @@ describe('Financial', () => {
     expect(financial.IPMT('invalid', 1, 2 * 12, 100000, 1000000, 1)).to.equal(error.value)
   })
   describe('IRR', () => {
+    it('returns a numeric error when no rate brings the cash flows to zero', () => {
+      expect(financial.IRR([-100, 200, -110])).to.equal(error.num)
+      expect(financial.IRR([-100, 300, -250], 0.5)).to.equal(error.num)
+      expect(financial.IRR([-1000, 1500, -700], -0.5)).to.equal(error.num)
+      expect(financial.IRR([-1e-12, 2e-12, -1.1e-12])).to.equal(error.num)
+    })
+
+    it('finds the rate of losses, loans and very small cash flows', () => {
+      expect(financial.IRR([-100, 40])).to.approximately(-0.6, 1e-12)
+      expect(financial.IRR([100, -50, -70], 3)).to.approximately((50 + Math.sqrt(30500)) / 200 - 1, 1e-10)
+      expect(financial.IRR([-1e-12, 2e-12])).to.approximately(1, 1e-9)
+      expect(financial.IRR([1e-12, -2e-12], 5)).to.approximately(1, 1e-9)
+    })
+
     it('IRR', () => {
       expect(financial.IRR([-75000, 12000, 15000, 18000, 21000, 24000])).to.approximately(0.05715142887178467, 1e-9)
       expect(

@@ -11,6 +11,51 @@ function ensureDate(d) {
   return d instanceof Date ? d : new Date(d)
 }
 
+// Finds the rate nearest to `start` at which `npv` changes its sign, #NUM! if there is none
+function bisectRate(npv, start) {
+  const minRate = -0.99999999
+  const maxRate = 1000
+  const npvAtStart = npv(start)
+
+  let low = start
+  let high = start
+  let bracket
+
+  while (!bracket && (low > minRate || high < maxRate)) {
+    const nextLow = Math.max(minRate, low - 0.1)
+    const nextHigh = Math.min(maxRate, high + Math.max(0.1, Math.abs(high)))
+
+    if (npv(nextHigh) * npvAtStart <= 0) {
+      bracket = [high, nextHigh]
+    } else if (npv(nextLow) * npvAtStart <= 0) {
+      bracket = [low, nextLow]
+    }
+
+    low = nextLow
+    high = nextHigh
+  }
+
+  if (!bracket) {
+    return error.num
+  }
+
+  // Halve the bracket until it cannot be split any further
+  let [same, opposite] = bracket
+  let middle = (same + opposite) / 2
+
+  while (middle !== same && middle !== opposite) {
+    if (npv(middle) * npvAtStart > 0) {
+      same = middle
+    } else {
+      opposite = middle
+    }
+
+    middle = (same + opposite) / 2
+  }
+
+  return middle
+}
+
 // Calculate last coupon date before settlement
 function lastCoupDateBeforeSettlement(settlement, maturity, frequency) {
   let date = utils.parseDate(maturity)
@@ -751,19 +796,10 @@ export function IRR(values, guess) {
     return result
   }
 
-  // Memoized NPV to avoid recalculating for the same rates
-  const npvCache = new Map()
-  const cachedNpv = function (rate) {
-    const roundedRate = Math.round(rate * 1e10) / 1e10 // Round to 10 decimal places for caching
+  // Scale the residual tolerance with the cash flows, including very small amounts.
+  const scale = cashFlows.reduce((largest, flow) => Math.max(largest, Math.abs(flow)), 0)
+  const isRoot = (value) => Number.isFinite(value) && Math.abs(value) <= 1e-12 * scale
 
-    if (npvCache.has(roundedRate)) {
-      return npvCache.get(roundedRate)
-    }
-
-    const result = npv(roundedRate)
-    npvCache.set(roundedRate, result)
-    return result
-  }
   // Combined method: Start with Newton-Raphson for speed, then switch to bisection for reliability
   const combinedMethod = function () {
     // Set maximum epsilon for end of iteration
@@ -778,10 +814,10 @@ export function IRR(values, guess) {
     // Try Newton-Raphson until it shows signs of instability
     while (iteration < maxIterations) {
       // Limit Newton-Raphson attempts
-      const currentNpv = cachedNpv(rate)
+      const currentNpv = npv(rate)
 
       // Exit early if we're already close enough
-      if (Math.abs(currentNpv) < epsMax) {
+      if (isRoot(currentNpv)) {
         return rate
       }
 
@@ -792,7 +828,7 @@ export function IRR(values, guess) {
 
       // Calculate approximate derivative using secant method (faster than calculating exact derivative)
       const delta = Math.max(0.0001, Math.abs(rate * 0.0001))
-      const derivNpv = (cachedNpv(rate + delta) - currentNpv) / delta
+      const derivNpv = (npv(rate + delta) - currentNpv) / delta
 
       // Exit if derivative is too small (to avoid division by near-zero)
       if (Math.abs(derivNpv) < epsMax) {
@@ -820,53 +856,15 @@ export function IRR(values, guess) {
 
     // Phase 2: Bisection method for reliability
     // Use current Newton result as a starting point
-    let npvAtRate = cachedNpv(rate)
+    const npvAtRate = npv(rate)
 
     // If Newton's method gave a good answer, return it
-    if (Math.abs(npvAtRate) < epsMax) {
+    if (isRoot(npvAtRate)) {
       return rate
     }
 
-    // Otherwise, set up bisection
-    let a, b
-
-    // Find boundaries where NPV changes sign
-    if (npvAtRate > 0) {
-      a = rate
-      // Find b where npv(b) < 0
-      b = rate + 0.1
-      while (cachedNpv(b) > 0 && b < 1000) {
-        b = b * 2 + 0.1
-      }
-      if (b >= 1000) return rate // Couldn't find sign change
-    } else {
-      b = rate
-      // Find a where npv(a) > 0
-      a = Math.max(-0.99999999, rate - 0.1)
-      while (cachedNpv(a) < 0 && a > -0.99999999) {
-        a = Math.max(-0.99999999, a - 0.1)
-      }
-      if (a <= -0.99999999) return rate // Couldn't find sign change
-    }
-
-    // Perform bisection
-    let c
-    for (let i = 0; i < maxIterations; i++) {
-      c = (a + b) / 2
-      const npvC = cachedNpv(c)
-
-      if (Math.abs(npvC) < epsMax || Math.abs(b - a) < epsMax) {
-        return c
-      }
-
-      if (npvC * cachedNpv(a) < 0) {
-        b = c
-      } else {
-        a = c
-      }
-    }
-
-    return c
+    // Otherwise search for a rate around the last one
+    return bisectRate(npv, rate)
   }
 
   // Execute optimized combined method

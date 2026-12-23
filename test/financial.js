@@ -379,6 +379,16 @@ describe('Financial', () => {
     expect(financial.DDB(100000, 1000000, 6, 1, 1.5)).to.equal(0)
   })
 
+  it('DDB takes fractional periods and refuses a period or life of zero', () => {
+    expect(financial.DDB(1000000, 100000, 6, 0)).to.equal(error.num)
+    expect(financial.DDB(1000000, 100000, 0, 0)).to.equal(error.num)
+    expect(financial.DDB(1000000, 100000, 6, 0.5)).to.approximately(1000000 / 3, 1e-9)
+    expect(financial.DDB(1000000, 100000, 6, 2.5)).to.approximately((1000000 * (2 / 3) ** 1.5) / 3, 1e-9)
+    // the last period only depreciates down to the salvage value
+    expect(financial.DDB(1000, 300, 4, 2)).to.approximately(200, 1e-9)
+    expect(financial.DDB(1000, 300, 4, 3)).to.equal(0)
+  })
+
   describe('DISC', () => {
     it('should calculate the discount rate for a security', () => {
       expect(financial.DISC('01/04/2023', '01/31/2023', 99.71275, 100, 0)).to.approximately(0.0383, 1e-11)

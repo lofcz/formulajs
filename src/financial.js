@@ -368,8 +368,8 @@ export function DDB(cost, salvage, life, period, factor) {
     return error.value
   }
 
-  // Return error if any of the parameters is negative or if factor is null
-  if (cost < 0 || salvage < 0 || life < 0 || period < 0 || factor <= 0) {
+  // Excel returns #NUM! when life or period is not positive
+  if (cost < 0 || salvage < 0 || life <= 0 || period <= 0 || factor <= 0) {
     return error.num
   }
 
@@ -383,17 +383,12 @@ export function DDB(cost, salvage, life, period, factor) {
     return 0
   }
 
-  // Compute depreciation
-  let total = 0
-  let current = 0
+  // The closed form also covers fractional periods; a period below 1 counts as the first one
+  const rate = Math.min(factor / life, 1)
+  const bookValue = cost * Math.pow(1 - rate, Math.max(period, 1) - 1)
 
-  for (let i = 1; i <= period; i++) {
-    current = Math.min((cost - total) * (factor / life), cost - salvage - total)
-    total += current
-  }
-
-  // Return depreciation
-  return current
+  // Never depreciate below the salvage value
+  return Math.max(Math.min(bookValue * rate, bookValue - salvage), 0)
 }
 
 /**

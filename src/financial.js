@@ -1604,27 +1604,39 @@ export function XIRR(values, dates, guess) {
     return error.num
   }
 
-  // Initialize guess and resultRate
   guess = guess || 0.1
-  let resultRate = guess
 
-  // Set maximum epsilon for end of iteration
-  const epsMax = 1e-10
+  // Excel accepts no guess of -100% or less
+  if (guess <= -1) {
+    return error.num
+  }
 
-  // Implement Newton's method
-  let newRate, epsRate, resultValue
-  let contLoop = true
+  // Newton's method first
+  let rate = guess
 
-  do {
-    resultValue = irrResult(values, dates, resultRate)
-    newRate = resultRate - resultValue / irrResultDeriv(values, dates, resultRate)
-    epsRate = Math.abs(newRate - resultRate)
-    resultRate = newRate
-    contLoop = epsRate > epsMax && Math.abs(resultValue) > epsMax
-  } while (contLoop)
+  for (let i = 0; i < 100; i++) {
+    const step = irrResult(values, dates, rate) / irrResultDeriv(values, dates, rate)
 
-  // Return internal rate of return
-  return resultRate
+    if (!Number.isFinite(step)) {
+      break
+    }
+
+    // A discount factor must stay positive, even for whole-year cash flows
+    if (rate - step <= -1) {
+      rate = (rate - 1) / 2
+      continue
+    }
+
+    rate -= step
+
+    if (Math.abs(step) <= 1e-12 * (1 + Math.abs(rate))) {
+      // So close to -100% the discount factors have no precision left
+      return rate + 1 > 1e-9 ? rate : error.num
+    }
+  }
+
+  // Newton's method can run away from an existing rate, so search around the guess
+  return bisectRate((rate) => irrResult(values, dates, rate), guess)
 }
 
 /**

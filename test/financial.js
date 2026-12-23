@@ -775,6 +775,27 @@ describe('Financial', () => {
   })
 
   // TODO: support for all browsers
+  it('XIRR stays above -100% when the first Newton step overshoots', () => {
+    expect(financial.XIRR([-100, 40], [43831, 44561])).to.approximately(Math.sqrt(0.4) - 1, 1e-10)
+    expect(financial.XIRR([-100, 50], [43831, 44196])).to.approximately(-0.5, 1e-10)
+    expect(financial.XIRR([-100, 40], [43831, 44378])).to.approximately(0.4 ** (365 / 547) - 1, 1e-10)
+  })
+
+  it('XIRR finds rates that are very large, very low or that the Newton method leaves', () => {
+    expect(financial.XIRR([-1, 4e21], [43831, 44196], 1) / 4e21).to.approximately(1, 1e-9)
+    expect(financial.XIRR([-1, 5e-9], [43831, 44196]) + 1).to.approximately(5e-9, 1e-14)
+    const flows = [1, 1, -0.01]
+    const rate = financial.XIRR(flows, [0, 365, 3650])
+    expect(rate).to.approximately(-0.4298280286, 1e-9)
+    expect(1 + 1 / (1 + rate) - 0.01 / (1 + rate) ** 10).to.approximately(0, 1e-9)
+  })
+
+  it('XIRR returns a numeric error when it has no valid root', () => {
+    expect(financial.XIRR([-100, 20], [43831, 43831])).to.equal(error.num)
+    expect(financial.XIRR([-100, 20, -100], [43831, 44196, 44561])).to.equal(error.num)
+    expect(financial.XIRR([-100, 110], [43831, 44196], -2)).to.equal(error.num)
+  })
+
   it('XIRR', () => {
     const values = [-10000, 2750, 4250, 3250, 2750]
     const dates = ['01/jan/08', '01/mar/08', '30/oct/08', '15/feb/09', '01/apr/09']

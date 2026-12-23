@@ -11,6 +11,20 @@ function ensureDate(d) {
   return d instanceof Date ? d : new Date(d)
 }
 
+// Value of payments of 1 at the end of each of `nper` periods, at the end of the last one:
+// ((1 + rate) ^ nper - 1) / rate, without losing digits in the subtraction for rates close to 0
+function annuity(rate, nper) {
+  if (rate === 0) {
+    return nper
+  }
+
+  return (Math.abs(rate) < 0.01 ? Math.expm1(nper * Math.log1p(rate)) : Math.pow(1 + rate, nper) - 1) / rate
+}
+
+function finiteOrNum(number) {
+  return Number.isFinite(number) ? number : error.num
+}
+
 // Finds the rate nearest to `start` at which `npv` changes its sign, #NUM! if there is none
 function bisectRate(npv, start) {
   const minRate = -0.99999999
@@ -212,44 +226,17 @@ export function COUPDAYS(settlement, maturity, frequency, basis) {
  * @returns
  */
 export function CUMIPMT(rate, nper, pv, start_period, end_period, type) {
-  rate = utils.parseNumber(rate)
-  nper = utils.parseNumber(nper)
-  pv = utils.parseNumber(pv)
+  const principal = CUMPRINC(rate, nper, pv, start_period, end_period, type)
 
-  if (utils.anyIsError(rate, nper, pv)) {
-    return error.value
+  if (principal instanceof Error) {
+    return principal
   }
 
-  if (rate <= 0 || nper <= 0 || pv <= 0) {
-    return error.num
-  }
+  type = utils.parseNumber(type)
+  const periods = Math.trunc(utils.parseNumber(end_period)) - Math.trunc(utils.parseNumber(start_period)) + 1
 
-  if (start_period < 1 || end_period < 1 || start_period > end_period) {
-    return error.num
-  }
-
-  if (type !== 0 && type !== 1) {
-    return error.num
-  }
-
-  const payment = PMT(rate, nper, pv, 0, type)
-  let interest = 0
-
-  if (start_period === 1) {
-    if (type === 0) {
-      interest = -pv
-    }
-
-    start_period++
-  }
-
-  for (let i = start_period; i <= end_period; i++) {
-    interest += type === 1 ? FV(rate, i - 2, payment, pv, 1) - payment : FV(rate, i - 1, payment, pv, 0)
-  }
-
-  interest *= rate
-
-  return interest
+  // What is not repaid of the payments is interest
+  return PMT(rate, nper, pv, 0, type) * periods - principal
 }
 
 /**
@@ -266,14 +253,20 @@ export function CUMIPMT(rate, nper, pv, start_period, end_period, type) {
  * @returns
  */
 export function CUMPRINC(rate, nper, pv, start_period, end, type) {
-  // Credits: algorithm inspired by Apache OpenOffice
-  // Credits: Hannes Stiebitzhofer for the translations of function and variable names
+  if ([rate, nper, pv, start_period, end, type].includes(undefined)) {
+    return error.na
+  }
+
   rate = utils.parseNumber(rate)
   nper = utils.parseNumber(nper)
   pv = utils.parseNumber(pv)
+  start_period = utils.parseNumber(start_period)
+  end = utils.parseNumber(end)
+  type = utils.parseNumber(type)
 
-  if (utils.anyIsError(rate, nper, pv)) {
-    return error.value
+  const invalid = utils.anyError(rate, nper, pv, start_period, end, type)
+  if (invalid) {
+    return invalid
   }
 
   // Return error if either rate, nper, or value are lower than or equal to zero
@@ -281,8 +274,11 @@ export function CUMPRINC(rate, nper, pv, start_period, end, type) {
     return error.num
   }
 
-  // Return error if start < 1, end < 1, or start > end
-  if (start_period < 1 || end < 1 || start_period > end) {
+  start_period = Math.trunc(start_period)
+  end = Math.trunc(end)
+
+  // Return error if start < 1, start > end or end > nper
+  if (start_period < 1 || start_period > end || end > nper) {
     return error.num
   }
 
@@ -291,25 +287,17 @@ export function CUMPRINC(rate, nper, pv, start_period, end, type) {
     return error.num
   }
 
-  // Compute cumulative principal
-  const payment = PMT(rate, nper, pv, 0, type)
-  let principal = 0
+  // The principal repaid grows by the rate from one period to the next. A first payment made at once is all principal.
+  const repaid = -pv / annuity(rate, nper)
 
-  if (start_period === 1) {
-    principal = type === 0 ? payment + pv * rate : payment
-
-    start_period++
+  if (type === 0) {
+    return finiteOrNum(repaid * Math.pow(1 + rate, start_period - 1) * annuity(rate, end - start_period + 1))
   }
 
-  for (let i = start_period; i <= end; i++) {
-    principal +=
-      type > 0
-        ? payment - (FV(rate, i - 2, payment, pv, 1) - payment) * rate
-        : payment - FV(rate, i - 1, payment, pv, 0) * rate
-  }
+  const first = Math.max(start_period, 2)
+  const later = end < first ? 0 : repaid * Math.pow(1 + rate, first - 2) * annuity(rate, end - first + 1)
 
-  // Return cumulative principal
-  return principal
+  return finiteOrNum(start_period === 1 ? PMT(rate, nper, pv, 0, 1) + later : later)
 }
 
 /**
@@ -508,12 +496,16 @@ export function DISC(settlement, maturity, pr, redemption, basis) {
  * @returns
  */
 export function DOLLARDE(fractional_dollar, fraction) {
-  // Credits: algorithm inspired by Apache OpenOffice
+  if (fractional_dollar === undefined || fraction === undefined) {
+    return error.na
+  }
+
   fractional_dollar = utils.parseNumber(fractional_dollar)
   fraction = utils.parseNumber(fraction)
 
-  if (utils.anyIsError(fractional_dollar, fraction)) {
-    return error.value
+  const invalid = utils.anyError(fractional_dollar, fraction)
+  if (invalid) {
+    return invalid
   }
 
   // Return error if fraction is negative
@@ -521,26 +513,18 @@ export function DOLLARDE(fractional_dollar, fraction) {
     return error.num
   }
 
-  // Return error if fraction is greater than or equal to 0 and less than 1
-  if (fraction >= 0 && fraction < 1) {
+  // Truncate fraction if it is not an integer
+  fraction = Math.trunc(fraction)
+
+  if (fraction === 0) {
     return error.div0
   }
 
-  // Truncate fraction if it is not an integer
-  fraction = parseInt(fraction, 10)
+  const integer = Math.trunc(fractional_dollar)
+  // The numerator takes as many decimal places as the denominator has digits
+  const places = Math.pow(10, Math.ceil(Math.log10(fraction)))
 
-  // Compute integer part
-  let result = parseInt(fractional_dollar, 10)
-
-  // Add decimal part
-  result += ((fractional_dollar % 1) * Math.pow(10, Math.ceil(Math.log(fraction) / Math.LN10))) / fraction
-
-  // Round result
-  const power = Math.pow(10, Math.ceil(Math.log(fraction) / Math.LN2) + 1)
-  result = Math.round(result * power) / power
-
-  // Return converted dollar price
-  return result
+  return Number((integer + ((fractional_dollar - integer) * places) / fraction).toPrecision(15))
 }
 
 /**
@@ -553,12 +537,16 @@ export function DOLLARDE(fractional_dollar, fraction) {
  * @returns
  */
 export function DOLLARFR(decimal_dollar, fraction) {
-  // Credits: algorithm inspired by Apache OpenOffice
+  if (decimal_dollar === undefined || fraction === undefined) {
+    return error.na
+  }
+
   decimal_dollar = utils.parseNumber(decimal_dollar)
   fraction = utils.parseNumber(fraction)
 
-  if (utils.anyIsError(decimal_dollar, fraction)) {
-    return error.value
+  const invalid = utils.anyError(decimal_dollar, fraction)
+  if (invalid) {
+    return invalid
   }
 
   // Return error if fraction is negative
@@ -566,22 +554,18 @@ export function DOLLARFR(decimal_dollar, fraction) {
     return error.num
   }
 
-  // Return error if fraction is greater than or equal to 0 and less than 1
-  if (fraction >= 0 && fraction < 1) {
+  // Truncate fraction if it is not an integer
+  fraction = Math.trunc(fraction)
+
+  if (fraction === 0) {
     return error.div0
   }
 
-  // Truncate fraction if it is not an integer
-  fraction = parseInt(fraction, 10)
+  const integer = Math.trunc(decimal_dollar)
+  // The numerator takes as many decimal places as the denominator has digits
+  const places = Math.pow(10, Math.ceil(Math.log10(fraction)))
 
-  // Compute integer part
-  let result = parseInt(decimal_dollar, 10)
-
-  // Add decimal part
-  result += (decimal_dollar % 1) * Math.pow(10, -Math.ceil(Math.log(fraction) / Math.LN10)) * fraction
-
-  // Return converted dollar price
-  return result
+  return Number((integer + ((decimal_dollar - integer) * fraction) / places).toPrecision(15))
 }
 
 /**
@@ -594,11 +578,16 @@ export function DOLLARFR(decimal_dollar, fraction) {
  * @returns
  */
 export function EFFECT(nominal_rate, npery) {
+  if (typeof nominal_rate === 'boolean' || typeof npery === 'boolean') {
+    return error.value
+  }
+
   nominal_rate = utils.parseNumber(nominal_rate)
   npery = utils.parseNumber(npery)
 
-  if (utils.anyIsError(nominal_rate, npery)) {
-    return error.value
+  const invalid = utils.anyError(nominal_rate, npery)
+  if (invalid) {
+    return invalid
   }
 
   // Return error if rate <=0 or periods < 1
@@ -607,10 +596,10 @@ export function EFFECT(nominal_rate, npery) {
   }
 
   // Truncate periods if it is not an integer
-  npery = parseInt(npery, 10)
+  npery = Math.trunc(npery)
 
   // Return effective annual interest rate
-  return Math.pow(1 + nominal_rate / npery, npery) - 1
+  return finiteOrNum(Math.pow(1 + nominal_rate / npery, npery) - 1)
 }
 
 /**
@@ -626,35 +615,26 @@ export function EFFECT(nominal_rate, npery) {
  * @returns
  */
 export function FV(rate, nper, payment, value, type) {
-  // Credits: algorithm inspired by Apache OpenOffice
-  value = value || 0
-  type = type || 0
-
   rate = utils.parseNumber(rate)
   nper = utils.parseNumber(nper)
   payment = utils.parseNumber(payment)
   value = utils.parseNumber(value)
   type = utils.parseNumber(type)
 
-  if (utils.anyIsError(rate, nper, payment, value, type)) {
-    return error.value
+  const invalid = utils.anyError(rate, nper, payment, value, type)
+  if (invalid) {
+    return invalid
   }
-
-  // Return future value
-  let result
 
   if (rate === 0) {
-    result = value + payment * nper
-  } else {
-    const term = Math.pow(1 + rate, nper)
-
-    result =
-      type === 1
-        ? value * term + (payment * (1 + rate) * (term - 1)) / rate
-        : value * term + (payment * (term - 1)) / rate
+    return -(value + payment * nper)
   }
 
-  return -result
+  const growth = Math.pow(1 + rate, nper)
+  // Any type other than 0 stands for payments at the beginning of the period
+  const due = type ? payment * (1 + rate) : payment
+
+  return finiteOrNum(-(value * growth + (due * (growth - 1)) / rate))
 }
 
 /**
@@ -702,10 +682,6 @@ export function FVSCHEDULE(principal, schedule) {
  * @returns
  */
 export function IPMT(rate, per, nper, pv, fv, type) {
-  // Credits: algorithm inspired by Apache OpenOffice
-  fv = fv || 0
-  type = type || 0
-
   rate = utils.parseNumber(rate)
   per = utils.parseNumber(per)
   nper = utils.parseNumber(nper)
@@ -713,25 +689,28 @@ export function IPMT(rate, per, nper, pv, fv, type) {
   fv = utils.parseNumber(fv)
   type = utils.parseNumber(type)
 
-  if (utils.anyIsError(rate, per, nper, pv, fv, type)) {
-    return error.value
+  const invalid = utils.anyError(rate, per, nper, pv, fv, type)
+  if (invalid) {
+    return invalid
   }
 
-  // Compute payment
+  // Return error if period is not between 1 and nper
+  if (per < 1 || per > nper) {
+    return error.num
+  }
+
   const payment = PMT(rate, nper, pv, fv, type)
 
-  // Compute interest
-  let interest =
-    per === 1
-      ? type === 1
-        ? 0
-        : -pv
-      : type === 1
-        ? FV(rate, per - 2, payment, pv, 1) - payment
-        : FV(rate, per - 1, payment, pv, 0)
+  if (payment instanceof Error) {
+    return payment
+  }
 
-  // Return interest
-  return interest * rate
+  // A payment made at the beginning of the first period bears no interest
+  if (type) {
+    return per === 1 ? 0 : finiteOrNum((FV(rate, per - 2, payment, pv, 1) - payment) * rate)
+  }
+
+  return finiteOrNum(FV(rate, per - 1, payment, pv, 0) * rate)
 }
 
 /**
@@ -889,8 +868,13 @@ export function ISPMT(rate, per, nper, pv) {
   nper = utils.parseNumber(nper)
   pv = utils.parseNumber(pv)
 
-  if (utils.anyIsError(rate, per, nper, pv)) {
-    return error.value
+  const invalid = utils.anyError(rate, per, nper, pv)
+  if (invalid) {
+    return invalid
+  }
+
+  if (nper === 0) {
+    return error.div0
   }
 
   // Return interest
@@ -950,11 +934,16 @@ export function MIRR(values, finance_rate, reinvest_rate) {
  * @returns
  */
 export function NOMINAL(effect_rate, npery) {
+  if (typeof effect_rate === 'boolean' || typeof npery === 'boolean') {
+    return error.value
+  }
+
   effect_rate = utils.parseNumber(effect_rate)
   npery = utils.parseNumber(npery)
 
-  if (utils.anyIsError(effect_rate, npery)) {
-    return error.value
+  const invalid = utils.anyError(effect_rate, npery)
+  if (invalid) {
+    return invalid
   }
 
   // Return error if rate <=0 or periods < 1
@@ -963,7 +952,7 @@ export function NOMINAL(effect_rate, npery) {
   }
 
   // Truncate periods if it is not an integer
-  npery = parseInt(npery, 10)
+  npery = Math.trunc(npery)
 
   // Return nominal annual interest rate
   return (Math.pow(effect_rate + 1, 1 / npery) - 1) * npery
@@ -982,27 +971,28 @@ export function NOMINAL(effect_rate, npery) {
  * @returns
  */
 export function NPER(rate, pmt, pv, fv, type) {
-  type = type === undefined ? 0 : type
-  fv = fv === undefined ? 0 : fv
-
   rate = utils.parseNumber(rate)
   pmt = utils.parseNumber(pmt)
   pv = utils.parseNumber(pv)
   fv = utils.parseNumber(fv)
   type = utils.parseNumber(type)
 
-  if (utils.anyIsError(rate, pmt, pv, fv, type)) {
-    return error.value
+  const invalid = utils.anyError(rate, pmt, pv, fv, type)
+  if (invalid) {
+    return invalid
+  }
+
+  if (rate <= -1) {
+    return error.num
   }
 
   if (rate === 0) {
-    return -(pv + fv) / pmt
-  } else {
-    const num = pmt * (1 + rate * type) - fv * rate
-    const den = pv * rate + pmt * (1 + rate * type)
-
-    return Math.log(num / den) / Math.log(1 + rate)
+    return pmt === 0 ? error.div0 : -(pv + fv) / pmt
   }
+
+  const payment = type ? pmt * (1 + rate) : pmt
+
+  return finiteOrNum(Math.log((payment - fv * rate) / (pv * rate + payment)) / Math.log(1 + rate))
 }
 
 /**
@@ -1059,17 +1049,18 @@ export function PDURATION(rate, pv, fv) {
   pv = utils.parseNumber(pv)
   fv = utils.parseNumber(fv)
 
-  if (utils.anyIsError(rate, pv, fv)) {
-    return error.value
+  const invalid = utils.anyError(rate, pv, fv)
+  if (invalid) {
+    return invalid
   }
 
-  // Return error if rate <=0
-  if (rate <= 0) {
+  // Return error if any of the parameters is not positive
+  if (rate <= 0 || pv <= 0 || fv <= 0) {
     return error.num
   }
 
   // Return number of periods
-  return (Math.log(fv) - Math.log(pv)) / Math.log(1 + rate)
+  return (Math.log(fv) - Math.log(pv)) / Math.log1p(rate)
 }
 
 /**
@@ -1085,35 +1076,26 @@ export function PDURATION(rate, pv, fv) {
  * @returns
  */
 export function PMT(rate, nper, pv, fv, type) {
-  // Credits: algorithm inspired by Apache OpenOffice
-  fv = fv || 0
-  type = type || 0
-
   rate = utils.parseNumber(rate)
   nper = utils.parseNumber(nper)
   pv = utils.parseNumber(pv)
   fv = utils.parseNumber(fv)
   type = utils.parseNumber(type)
 
-  if (utils.anyIsError(rate, nper, pv, fv, type)) {
-    return error.value
+  const invalid = utils.anyError(rate, nper, pv, fv, type)
+  if (invalid) {
+    return invalid
   }
 
-  // Return payment
-  let result
-
-  if (rate === 0) {
-    result = (pv + fv) / nper
-  } else {
-    const term = Math.pow(1 + rate, nper)
-
-    result =
-      type === 1
-        ? ((fv * rate) / (term - 1) + (pv * rate) / (1 - 1 / term)) / (1 + rate)
-        : (fv * rate) / (term - 1) + (pv * rate) / (1 - 1 / term)
+  if (rate === -1) {
+    return error.num
   }
 
-  return -result
+  // The interest on the present value, and what adds up to the present and the future value
+  const payment = pv * rate + (pv + fv) / annuity(rate, nper)
+
+  // Any type other than 0 stands for payments at the beginning of the period
+  return finiteOrNum(-(type ? payment / (1 + rate) : payment))
 }
 
 /**
@@ -1130,20 +1112,32 @@ export function PMT(rate, nper, pv, fv, type) {
  * @returns
  */
 export function PPMT(rate, per, nper, pv, fv, type) {
-  fv = fv || 0
-  type = type || 0
-
   rate = utils.parseNumber(rate)
+  per = utils.parseNumber(per)
   nper = utils.parseNumber(nper)
   pv = utils.parseNumber(pv)
   fv = utils.parseNumber(fv)
   type = utils.parseNumber(type)
 
-  if (utils.anyIsError(rate, nper, pv, fv, type)) {
-    return error.value
+  const invalid = utils.anyError(rate, per, nper, pv, fv, type)
+  if (invalid) {
+    return invalid
   }
 
-  return PMT(rate, nper, pv, fv, type) - IPMT(rate, per, nper, pv, fv, type)
+  // Return error if period is not between 1 and nper
+  if (per < 1 || per > nper || rate === -1) {
+    return error.num
+  }
+
+  if (type) {
+    const payment = PMT(rate, nper, pv, fv, type)
+    const interest = IPMT(rate, per, nper, pv, fv, type)
+
+    return utils.anyError(payment, interest) || payment - interest
+  }
+
+  // The principal repaid grows by the rate from one period to the next
+  return finiteOrNum((-(pv + fv) / annuity(rate, nper)) * Math.pow(1 + rate, per - 1))
 }
 
 /**
@@ -1221,23 +1215,30 @@ export function PRICEDISC(settlement, maturity, discount, redemption, basis) {
  * @returns
  */
 export function PV(rate, per, pmt, fv, type) {
-  fv = fv || 0
-  type = type || 0
-
   rate = utils.parseNumber(rate)
   per = utils.parseNumber(per)
   pmt = utils.parseNumber(pmt)
   fv = utils.parseNumber(fv)
   type = utils.parseNumber(type)
 
-  if (utils.anyIsError(rate, per, pmt, fv, type)) {
-    return error.value
+  const invalid = utils.anyError(rate, per, pmt, fv, type)
+  if (invalid) {
+    return invalid
   }
 
-  // Return present value
-  return rate === 0
-    ? -pmt * per - fv
-    : (((1 - Math.pow(1 + rate, per)) / rate) * pmt * (1 + rate * type) - fv) / Math.pow(1 + rate, per)
+  if (rate === -1) {
+    return error.div0
+  }
+
+  if (rate === 0) {
+    return -pmt * per - fv
+  }
+
+  const growth = Math.pow(1 + rate, per)
+  // Any type other than 0 stands for payments at the beginning of the period
+  const due = type ? pmt * (1 + rate) : pmt
+
+  return finiteOrNum((((1 - growth) / rate) * due - fv) / growth)
 }
 
 /**
@@ -1346,17 +1347,18 @@ export function RRI(nper, pv, fv) {
   pv = utils.parseNumber(pv)
   fv = utils.parseNumber(fv)
 
-  if (utils.anyIsError(nper, pv, fv)) {
-    return error.value
+  const invalid = utils.anyError(nper, pv, fv)
+  if (invalid) {
+    return invalid
   }
 
-  // Return error if nper or present is equal to 0 (zero)
-  if (nper === 0 || pv === 0) {
+  // Return error if there is no period or nothing to grow from
+  if (nper <= 0 || pv === 0) {
     return error.num
   }
 
   // Return equivalent interest rate
-  return Math.pow(fv / pv, 1 / nper) - 1
+  return finiteOrNum(Math.pow(fv / pv, 1 / nper) - 1)
 }
 
 /**
@@ -1374,13 +1376,14 @@ export function SLN(cost, salvage, life) {
   salvage = utils.parseNumber(salvage)
   life = utils.parseNumber(life)
 
-  if (utils.anyIsError(cost, salvage, life)) {
-    return error.value
+  const invalid = utils.anyError(cost, salvage, life)
+  if (invalid) {
+    return invalid
   }
 
   // Return error if life equal to 0 (zero)
   if (life === 0) {
-    return error.num
+    return error.div0
   }
 
   // Return straight-line depreciation
@@ -1405,12 +1408,13 @@ export function SYD(cost, salvage, life, per) {
   life = utils.parseNumber(life)
   per = utils.parseNumber(per)
 
-  if (utils.anyIsError(cost, salvage, life, per)) {
-    return error.value
+  const invalid = utils.anyError(cost, salvage, life, per)
+  if (invalid) {
+    return invalid
   }
 
-  // Return error if life equal to 0 (zero)
-  if (life === 0) {
+  // Return error if there is no life or the salvage value is negative
+  if (life <= 0 || salvage < 0) {
     return error.num
   }
 
@@ -1419,10 +1423,7 @@ export function SYD(cost, salvage, life, per) {
     return error.num
   }
 
-  // Truncate period if it is not an integer
-  per = parseInt(per, 10)
-
-  // Return straight-line depreciation
+  // Return sum-of-years' digits depreciation
   return ((cost - salvage) * (life - per + 1) * 2) / (life * (life + 1))
 }
 

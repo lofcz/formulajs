@@ -300,6 +300,42 @@ describe('Financial', () => {
     expect(financial.CUMIPMT(0.005333, 120, 737.17, 1, 120, 1)).to.approximately(-257.462548900007, 1e-9)
   })
 
+  it('CUMIPMT and CUMPRINC add up the periods without going through them', () => {
+    const rate = 0.09 / 12
+    let interest = 0
+    let principal = 0
+    let interestDue = 0
+    let principalDue = 0
+
+    for (let per = 5; per <= 40; per++) {
+      interest += financial.IPMT(rate, per, 360, 125000)
+      principal += financial.PPMT(rate, per, 360, 125000)
+      interestDue += financial.IPMT(rate, per, 360, 125000, 0, 1)
+      principalDue += financial.PPMT(rate, per, 360, 125000, 0, 1)
+    }
+
+    expect(financial.CUMIPMT(rate, 360, 125000, 5, 40, 0)).to.approximately(interest, 1e-7)
+    expect(financial.CUMPRINC(rate, 360, 125000, 5, 40, 0)).to.approximately(principal, 1e-7)
+    expect(financial.CUMIPMT(rate, 360, 125000, 5, 40, 1)).to.approximately(interestDue, 1e-7)
+    expect(financial.CUMPRINC(rate, 360, 125000, 5, 40, 1)).to.approximately(principalDue, 1e-7)
+    expect(financial.CUMIPMT(rate, 360, 125000, 1, 1, 1)).to.approximately(0, 1e-9)
+
+    const started = Date.now()
+    expect(financial.CUMIPMT(1e-12, 1e10, 1000, 1, 1e10, 0)).to.approximately(
+      -1000 * (0.01 / -Math.expm1(-0.01) - 1),
+      1e-6
+    )
+    expect(financial.CUMPRINC(1e-12, 1e10, 1000, 1, 1e10, 0)).to.approximately(-1000, 1e-9)
+    expect(Date.now() - started).to.be.below(5000)
+  })
+
+  it('CUMIPMT and CUMPRINC refuse periods after the last one and missing arguments', () => {
+    expect(financial.CUMIPMT(0.01, 12, 1000, 1, 13, 0)).to.equal(error.num)
+    expect(financial.CUMPRINC(0.01, 12, 1000, 1, 13, 0)).to.equal(error.num)
+    expect(financial.CUMIPMT(0.01, 12, 1000, 1, undefined, 0)).to.equal(error.na)
+    expect(financial.CUMPRINC(0.01, 12, 1000, 1, 1)).to.equal(error.na)
+  })
+
   it('CUMPRINC', () => {
     expect(financial.CUMPRINC(0.1 / 12, 30 * 12, 100000, 13, 24, 0)).to.approximately(-614.0863271085149, 1e-9)
     expect(financial.CUMPRINC(0.1 / 12, 30 * 12, 100000, 13, 24, 1)).to.approximately(-609.0112334960476, 1e-9)
@@ -463,6 +499,21 @@ describe('Financial', () => {
     expect(financial.DOLLARFR(1.5, 0.5)).to.equal(error.div0)
   })
 
+  it('DOLLARDE and DOLLARFR keep all digits and the sign', () => {
+    expect(financial.DOLLARDE(1.123456789, 16)).to.approximately(1 + 12.3456789 / 16, 1e-14)
+    expect(financial.DOLLARDE(-1.02, 16)).to.equal(-1.125)
+    expect(financial.DOLLARFR(-1.125, 16)).to.equal(-1.02)
+    expect(financial.DOLLARDE(1.5, undefined)).to.equal(error.na)
+    expect(financial.DOLLARFR(undefined, 2)).to.equal(error.na)
+  })
+
+  it('EFFECT and NOMINAL refuse logical values', () => {
+    expect(financial.EFFECT(true, 4)).to.equal(error.value)
+    expect(financial.EFFECT(0.05, true)).to.equal(error.value)
+    expect(financial.NOMINAL(true, 4)).to.equal(error.value)
+    expect(financial.NOMINAL(0.05, true)).to.equal(error.value)
+  })
+
   it('EFFECT', () => {
     expect(financial.EFFECT(0.1, 4)).to.approximately(0.10381289062499977, 1e-9)
     expect(financial.EFFECT(0.1, 4.5)).to.approximately(0.10381289062499977, 1e-9)
@@ -470,6 +521,46 @@ describe('Financial', () => {
     expect(financial.EFFECT(0.1, 'World')).to.equal(error.value)
     expect(financial.EFFECT(-0.1, 4)).to.equal(error.num)
     expect(financial.EFFECT(0.1, 0.5)).to.equal(error.num)
+  })
+
+  // Results of Excel 16
+  it('annuity functions take any type but 0 as payments at the beginning of the period', () => {
+    for (const type of [1, '5', -1, 2.5, 255, true]) {
+      expect(financial.PMT(0.05, 10, 1000, 0, type)).to.approximately(-123.33769044329205, 1e-9)
+      expect(financial.FV(0.05, 10, -100, 0, type)).to.approximately(1320.6787162326273, 1e-9)
+      expect(financial.PV(0.05, 10, -100, 0, type)).to.approximately(810.7821675644054, 1e-9)
+      expect(financial.NPER(0.05, -100, 1000, 0, type)).to.approximately(13.253227898138054, 1e-9)
+    }
+
+    expect(financial.PMT(0.05, 10, 1000, '')).to.equal(error.value)
+    expect(financial.FV(0.05, 10, -100, 0, '')).to.equal(error.value)
+  })
+
+  it('annuity functions at the edges of the rate', () => {
+    expect(financial.PMT(1e-10, 10, 1000)).to.approximately(-100.000000055, 1e-10)
+    expect(financial.PPMT(1e-10, 1, 10, 1000)).to.approximately(-99.999999955, 1e-10)
+    expect(financial.PPMT(1e15, 1, 10, 1000) * 1e132).to.approximately(-1, 1e-9)
+    expect(financial.PMT(0.05, 1000000, 1000)).to.equal(-50)
+    expect(financial.PMT(-1, 10, 1000)).to.equal(error.num)
+    expect(financial.PV(-1, 10, -100)).to.equal(error.div0)
+    expect(financial.NPER(-1, -100, 1000)).to.equal(error.num)
+    expect(financial.NPER(0, 0, 1000)).to.equal(error.div0)
+    expect(financial.NPER(0.01, -100, 20000)).to.equal(error.num)
+  })
+
+  it('IPMT and PPMT take periods from 1 to nper', () => {
+    for (const per of [0, -1, 11]) {
+      expect(financial.IPMT(0.05, per, 10, 1000)).to.equal(error.num)
+      expect(financial.PPMT(0.05, per, 10, 1000)).to.equal(error.num)
+    }
+
+    expect(financial.PPMT(0.05, 'x', 10, 1000)).to.equal(error.value)
+  })
+
+  it('annuity functions pass on the error they are given', () => {
+    expect(financial.PMT(error.na, 10, 1000)).to.equal(error.na)
+    expect(financial.FV(0.05, error.div0, 1000)).to.equal(error.div0)
+    expect(financial.PV(0.05, 10, error.ref)).to.equal(error.ref)
   })
 
   it('FV', () => {
@@ -737,7 +828,7 @@ describe('Financial', () => {
   it('SLN', () => {
     expect(financial.SLN(30000, 7500, 10)).to.equal(2250)
     expect(financial.SLN(NaN, 7500, 10)).to.equal(error.value)
-    expect(financial.SLN(30000, 7500, 0)).to.equal(error.num)
+    expect(financial.SLN(30000, 7500, 0)).to.equal(error.div0)
   })
 
   it('SYD', () => {
@@ -745,6 +836,8 @@ describe('Financial', () => {
     expect(financial.SYD(NaN, 7, 10, 1)).to.equal(error.value)
     expect(financial.SYD(30, 7, 0, 1)).to.equal(error.num)
     expect(financial.SYD(30, 7, 10, 11)).to.equal(error.num)
+    expect(financial.SYD(1000, 100, 10, 2.5)).to.approximately((900 * 8.5) / 55, 1e-12)
+    expect(financial.SYD(1000, -1, 10, 1)).to.equal(error.num)
   })
 
   it('TBILLEQ', () => {

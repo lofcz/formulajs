@@ -33,6 +33,11 @@ node -e '
   }
 ' "$(npm --version)"
 
+if ! git diff --quiet HEAD -- package.json bun.lock; then
+  echo "package.json or bun.lock has uncommitted changes; commit them first." >&2
+  exit 1
+fi
+
 NAME="$(node -p "require('./package.json').name")"
 VERSION="$(node -p "require('./package.json').version")"
 if [[ "$NAME" != "$PACKAGE" ]]; then
@@ -45,6 +50,13 @@ if ! command -v bun > /dev/null; then
   exit 1
 fi
 
+# Publish the last commit, not whatever is being edited in the working tree.
+BUILD_DIR="$(mktemp -d)"
+trap 'rm -rf "$BUILD_DIR"' EXIT
+git archive HEAD | tar -x -C "$BUILD_DIR"
+cd "$BUILD_DIR"
+
+echo "+ $(git -C "$OLDPWD" log -1 --format='%h %s')"
 echo "+ bun install --frozen-lockfile, then lint, format check, type check, build and tests"
 bun install --frozen-lockfile
 bun run lint

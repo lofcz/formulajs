@@ -51,6 +51,7 @@ bun run lint
 bun run format:check
 bun run typecheck
 bun run build
+bun run typecheck:dts
 bun run test
 
 if "$DRY_RUN"; then

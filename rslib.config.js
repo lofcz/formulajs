@@ -5,11 +5,14 @@ import { defineConfig } from '@rslib/core'
 const pkg = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8'))
 const banner = { js: `/* ${pkg.name} v${pkg.version} */` }
 
+// The declarations come from the JavaScript sources through TypeScript 6. TypeScript 7 (and with it tsrs) types a
+// function that reads `arguments` without its rest parameter, so SUM(1, 2) would not compile for a consumer.
 const node = (format, filename) => ({
   id: format,
   format,
   source: { entry: { index: './src/index.js' } },
-  dts: { bundle: true, distPath: `types/${format}`, autoExtension: true },
+  dts: { distPath: `types/${format}`, autoExtension: true },
+  redirect: { dts: { extension: true } },
   output: { target: 'node', distPath: `lib/${format}`, filename: { js: filename } }
 })
 

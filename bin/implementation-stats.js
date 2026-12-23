@@ -1,5 +1,4 @@
 import { writeFileSync } from 'fs'
-import { JSDOM } from 'jsdom'
 import * as formulajs from './../src/index.js'
 
 const FILE_NAME = 'IMPLEMENTATION_STATS'
@@ -49,6 +48,29 @@ function generateYMLTable(stats) {
     .join('\n')
 }
 
+const ENTITIES = { amp: '&', lt: '<', gt: '>', quot: '"', nbsp: '\u00a0', times: '×' }
+
+/**
+ * Returns the text of an HTML fragment.
+ */
+function toText(html) {
+  return html.replace(/<[^>]*>/g, '').replace(/&(?:#x([\da-f]+)|#(\d+)|(\w+));/gi, (entity, hex, decimal, name) => {
+    if (name) return ENTITIES[name] ?? entity
+    return String.fromCodePoint(hex ? parseInt(hex, 16) : parseInt(decimal, 10))
+  })
+}
+
+/**
+ * Returns the cells (HTML) of every row in the function table of the page.
+ */
+function readTableRows(html) {
+  const table = html.match(/class="learnArticleContent"[\s\S]*?<table[^>]*>([\s\S]*?)<\/table>/)?.[1] ?? ''
+
+  return [...table.matchAll(/<tr[^>]*>([\s\S]*?)<\/tr>/g)]
+    .map(([, row]) => [...row.matchAll(/<td[^>]*>([\s\S]*?)<\/td>/g)].map(([, cell]) => cell))
+    .filter((cells) => cells.length >= 2)
+}
+
 /**
  * Fetches data from the specified URL, processes it, and generates Markdown and YML files with implementation stats.
  */
@@ -58,31 +80,26 @@ async function fetchAndProcessData() {
   try {
     const response = await fetch(URL)
     const data = await response.text()
-    const dom = new JSDOM(data)
-    const rows = dom.window.document.querySelectorAll('.learnArticleContent table tbody tr')
+    const rows = readTableRows(data)
 
     if (!rows.length) {
       throw new Error('No rows found in the table. The webpage structure might have changed.')
     }
 
     const fnDocUrlPathRegex = /href="(?<docUrlPath>.*?)"/
-    rows.forEach((row) => {
-      const cells = row.querySelectorAll('td')
-
-      if (cells.length < 2) return
-
-      const name = cells[0].textContent
+    rows.forEach((cells) => {
+      const name = toText(cells[0])
         .trim()
         .split(' ')[0]
         .replace(/[a-z]|,|\n+/g, '')
         .toUpperCase()
-      const category = cells[1].textContent.trim().split(/:/)[0]
-      const desc = cells[1].textContent.trim().split(/:/)
+      const category = toText(cells[1]).trim().split(/:/)[0]
+      const desc = toText(cells[1]).trim().split(/:/)
       desc.shift()
       let description = desc.join(':').replace(/\n+/, '. ').replace(/\s+/g, ' ').replace(/#/g, '').trim()
       description = description.endsWith('.') ? description : description + '.'
 
-      let docUrlPath = cells[0].innerHTML.match(fnDocUrlPathRegex)?.groups?.docUrlPath ?? null
+      let docUrlPath = cells[0].match(fnDocUrlPathRegex)?.groups?.docUrlPath ?? null
       if (docUrlPath) docUrlPath = `${URL_BASE}/${docUrlPath}`
 
       const implemented = typeof name.split('.').reduce((o, k) => o?.[k], formulajs) === 'function'

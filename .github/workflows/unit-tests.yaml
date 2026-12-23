@@ -29,5 +29,6 @@ jobs:
       - run: bun run format:check
       - run: bun run typecheck
       - run: bun run build
+      - run: bun run typecheck:dts
       - run: bun run test
       - run: TZ="America/Los_Angeles" bun run test

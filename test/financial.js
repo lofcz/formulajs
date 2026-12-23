@@ -676,6 +676,14 @@ describe('Financial', () => {
     expect(financial.RATE(360, financial.PMT(0.065 / 12, 360, 300000), 300000)).to.approximately(0.065 / 12, 1e-12)
   })
 
+  it('RATE finds the positive rate when the first payment is due at once', () => {
+    const rate = financial.RATE(20, -17500, 100000, 0, 1)
+    expect(rate).to.approximately(0.2060905389, 1e-9)
+    // 82500 left after the first payment, repaid by 19 more
+    expect(financial.PV(rate, 19, -17500)).to.approximately(82500, 1e-6)
+    expect(financial.RATE(12, -100, 1500, 0, 1)).to.approximately(-0.03818437108268965, 1e-9)
+  })
+
   it('RATE', () => {
     expect(financial.RATE(2 * 12, -1000, -10000, 100000)).to.approximately(0.06517891177181546, 1e-9)
     expect(financial.RATE(2 * 12, -1000, -10000, 100000, 0, 0.1)).to.approximately(0.06517891177181533, 1e-9)

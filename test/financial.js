@@ -535,6 +535,24 @@ describe('Financial', () => {
     expect(financial.ISPMT('invalid', 6, 2 * 12, 100000)).to.equal(error.value)
   })
 
+  it('MIRR keeps the original periods of interleaved cash flows', () => {
+    const receipts = 50 * 1.12 ** 2 + 130
+    const costs = 100 + 100 / 1.1 ** 2
+    expect(financial.MIRR([-100, 50, -100, 130], 0.1, 0.12)).to.approximately((receipts / costs) ** (1 / 3) - 1, 1e-12)
+    // the example of Microsoft's documentation
+    expect(financial.MIRR([-120000, 39000, 30000, 21000, 37000, 46000], 0.1, 0.12)).to.approximately(0.126094, 1e-6)
+  })
+
+  it('MIRR counts zero periods and compounds a receipt at time zero', () => {
+    const expected = Math.sqrt((100 * 1.12 ** 2) / (121 / 1.1 ** 2)) - 1
+    expect(financial.MIRR([100, 0, -121], 0.1, 0.12)).to.approximately(expected, 1e-12)
+  })
+
+  it('MIRR needs both a cost and a receipt', () => {
+    expect(financial.MIRR([0, 100], 0.1, 0.12)).to.equal(error.div0)
+    expect(financial.MIRR([-100, 0], 0.1, 0.12)).to.equal(error.div0)
+  })
+
   it('MIRR', () => {
     expect(financial.MIRR([-75000, 12000, 15000, 18000, 21000, 24000], 0.1, 0.12)).to.approximately(
       0.07971710360838036,

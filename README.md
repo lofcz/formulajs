@@ -1,6 +1,8 @@
 # Formula.js
 
-[![Tests](https://github.com/formulajs/formulajs/actions/workflows/unit-tests.yaml/badge.svg)](https://github.com/formulajs/formulajs/actions/workflows/unit-tests.yaml) [![Build/Publish](https://github.com/formulajs/formulajs/actions/workflows/npm-publish.yaml/badge.svg)](https://github.com/formulajs/formulajs/actions/workflows/npm-publish.yaml)
+[![Tests](https://github.com/lofcz/formulajs/actions/workflows/unit-tests.yaml/badge.svg)](https://github.com/lofcz/formulajs/actions/workflows/unit-tests.yaml)
+
+A fork of [formulajs/formulajs](https://github.com/formulajs/formulajs), published as `@lofcz/formulajs`.
 
 [Official website and documentation is here](https://formulajs.info)
 
@@ -8,12 +10,12 @@
 
 ### In browser
 
-[![](https://data.jsdelivr.com/v1/package/npm/@formulajs/formulajs/badge)](https://www.jsdelivr.com/package/npm/@formulajs/formulajs)
+[![](https://data.jsdelivr.com/v1/package/npm/@lofcz/formulajs/badge)](https://www.jsdelivr.com/package/npm/@lofcz/formulajs)
 
 Powered by [jsDelivr](https://www.jsdelivr.com/), you can use the latest version of Formula.js:
 
 ```html
-<script src="https://cdn.jsdelivr.net/npm/@formulajs/formulajs/lib/browser/formula.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@lofcz/formulajs/lib/browser/formula.min.js"></script>
 ```
 
 Then the functions can be accessed as
@@ -26,24 +28,24 @@ formulajs.SUM([1, 2, 3])
 
 ### In node
 
-[![npm](https://img.shields.io/npm/v/@formulajs/formulajs?style=flat-square)](https://www.npmjs.com/package/@formulajs/formulajs) [![npm](https://img.shields.io/npm/dm/@formulajs/formulajs?style=flat-square)](https://www.npmjs.com/package/@formulajs/formulajs)
+[![npm](https://img.shields.io/npm/v/@lofcz/formulajs?style=flat-square)](https://www.npmjs.com/package/@lofcz/formulajs) [![npm](https://img.shields.io/npm/dm/@lofcz/formulajs?style=flat-square)](https://www.npmjs.com/package/@lofcz/formulajs)
 
 Install the package:
 
 ```
-npm i @formulajs/formulajs
+npm i @lofcz/formulajs
 ```
 
 #### import
 
 ```javascript
-import * as formulajs from '@formulajs/formulajs' // import entire package
+import * as formulajs from '@lofcz/formulajs' // import entire package
 
 formulajs.SUM([1, 2, 3]) // 6
 ```
 
 ```javascript
-import { SUM } from '@formulajs/formulajs' // import individual components
+import { SUM } from '@lofcz/formulajs' // import individual components
 
 SUM([1, 2, 3]) // 6
 ```
@@ -51,13 +53,13 @@ SUM([1, 2, 3]) // 6
 #### require
 
 ```javascript
-const formulajs = require('@formulajs/formulajs') // require entire package
+const formulajs = require('@lofcz/formulajs') // require entire package
 
 formulajs.SUM([1, 2, 3]) // 6
 ```
 
 ```javascript
-const { SUM } = require('@formulajs/formulajs') // require individual components
+const { SUM } = require('@lofcz/formulajs') // require individual components
 
 SUM([1, 2, 3]) // 6
 ```
@@ -67,7 +69,7 @@ SUM([1, 2, 3]) // 6
 When Formula.js is installed globally using npm, it can be used from the command line. To install Formula.js globally:
 
 ```
-npm i -g @formulajs/formulajs
+npm i -g @lofcz/formulajs
 ```
 
 After installation, Formula.js is available via the command line:

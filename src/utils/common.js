@@ -1,4 +1,5 @@
 import * as error from './error.js'
+import { MIN_NORMAL } from './rounding.js'
 import { toNumber } from './convert.js'
 
 /** The first error among the values, if there is one. */
@@ -88,5 +89,10 @@ export function parseNumber(value) {
 
 /** A result as a cell shows it: one beyond the range of numbers is #NUM!. */
 export function finiteOrNum(number) {
-  return Number.isFinite(number) ? number : error.num
+  if (!Number.isFinite(number)) {
+    return error.num
+  }
+
+  // Excel has no subnormal numbers, a result that small is 0
+  return Math.abs(number) < MIN_NORMAL ? 0 : number
 }

@@ -1039,7 +1039,7 @@ export function DOLLARFR(decimal_dollar, fraction) {
   // The numerator takes as many decimal places as the denominator has digits
   const places = Math.pow(10, Math.ceil(Math.log10(fraction)))
 
-  return to15Digits(integer + ((decimal_dollar - integer) * fraction) / places)
+  return utils.finiteOrNum(to15Digits(integer + ((decimal_dollar - integer) * fraction) / places))
 }
 
 /**
@@ -1600,7 +1600,7 @@ export function NPER(rate, pmt, pv, fv, type) {
   }
 
   if (rate === 0) {
-    return pmt === 0 ? error.div0 : -(pv + fv) / pmt
+    return pmt === 0 ? error.div0 : utils.finiteOrNum(-(pv + fv) / pmt)
   }
 
   const payment = type ? pmt * (1 + rate) : pmt

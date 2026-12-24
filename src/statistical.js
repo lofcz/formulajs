@@ -600,7 +600,7 @@ CHISQ.INV = function (probability, deg_freedom) {
     return error.num
   }
 
-  return 2 * gammaQuantile(probability, deg_freedom / 2, false)
+  return utils.finiteOrNum(2 * gammaQuantile(probability, deg_freedom / 2, false))
 }
 
 /**

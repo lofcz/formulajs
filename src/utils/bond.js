@@ -187,20 +187,19 @@ export function yieldOfPrice(priceAt, schedule, rate, price, redemption) {
   const gain = redemption - price
   const payment = (100 * rate) / frequency
   let yld = (100 * rate + gain / years) / (price + gain * (0.5 - 0.25 / years))
-  let excess = priceAt(yld) - price
 
-  for (let step = 1; step <= 100; step++) {
-    const before = excess
+  for (let i = 1; i <= 100; i++) {
+    const { slope } = discountedPayments({ count, frequency, toNext }, payment, yld, redemption)
+    const step = (priceAt(yld) - price) / slope
 
-    yld -= excess / discountedPayments({ count, frequency, toNext }, payment, yld, redemption).slope
-    excess = priceAt(yld) - price
-
-    if (!(yld > -frequency) || !Number.isFinite(excess)) {
-      return error.num
+    if (Math.abs(step) < 1e-10) {
+      return i === 100 ? error.num : yld
     }
 
-    if (Math.abs(excess - before) < 1e-10 * price) {
-      return step === 100 ? error.num : yld
+    yld -= step
+
+    if (!(yld > -frequency && yld < Infinity)) {
+      return error.num
     }
   }
 

@@ -899,7 +899,7 @@ export function MINVERSE(array) {
   return utils.catchError(() => {
     const rows = inverse(squareMatrix(array))
 
-    return rows.flat().every(Number.isFinite) ? rows : error.num
+    return rows.map((row) => row.map(finite))
   })
 }
 
@@ -1238,7 +1238,16 @@ export function RANDBETWEEN(bottom, top) {
     const smallest = Math.ceil(readStrictNumber(bottom))
     const largest = Math.floor(readStrictNumber(top))
 
-    return smallest > largest ? error.num : smallest + Math.floor(Math.random() * (largest - smallest + 1))
+    if (smallest > largest) {
+      return error.num
+    }
+
+    const random = Math.random()
+
+    // The width of the range may be beyond the range of numbers
+    return Number.isFinite(largest - smallest)
+      ? smallest + Math.floor(random * (largest - smallest + 1))
+      : Math.floor(random * largest + (1 - random) * smallest)
   })
 }
 

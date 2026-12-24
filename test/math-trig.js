@@ -876,6 +876,9 @@ describe('Math & Trig', () => {
     expect(mathTrig.POWER(-8, 1 / 3)).to.approximately(-2, 1e-15)
     expect(mathTrig.POWER(1e-250, -1.5)).to.equal(error.div0)
     expect(mathTrig.POWER(10, 309)).to.equal(error.num)
+    // a subnormal result is 0
+    expect(mathTrig.POWER(2, -1030)).to.equal(0)
+    expect(mathTrig.POWER(1e-155, 2)).to.equal(0)
   })
 
   it('PRODUCT', () => {
@@ -938,6 +941,7 @@ describe('Math & Trig', () => {
     expect(mathTrig.RANDBETWEEN(1.2, 2.9)).to.equal(2)
     expect(mathTrig.RANDBETWEEN(1.2, 1.9)).to.equal(error.num)
     expect(mathTrig.RANDBETWEEN(undefined, 0)).to.equal(error.na)
+    expect(Math.abs(mathTrig.RANDBETWEEN(-9e307, 9e307))).to.be.at.most(9e307)
   })
 
   it('ROMAN', () => {

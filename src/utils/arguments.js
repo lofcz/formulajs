@@ -1,4 +1,4 @@
-import * as error from './error.js'
+import { finiteOrNum } from './common.js'
 import { toNumber, toStrictNumber } from './convert.js'
 
 // Readers of single arguments. They throw the error objects of a formula; catchError at the entry points returns them.
@@ -22,9 +22,5 @@ export function readStrictNumber(value) {
 
 /** Value of a function that has to be a number: beyond the range of numbers it is #NUM!. */
 export function finite(number) {
-  if (!Number.isFinite(number)) {
-    throw error.num
-  }
-
-  return number
+  return valid(finiteOrNum(number))
 }

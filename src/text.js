@@ -2,6 +2,7 @@ import * as error from './utils/error.js'
 import * as utils from './utils/common.js'
 import { parseNumericText, parseValueText, toLogical, toNumber, toText } from './utils/convert.js'
 import { delimiterLengths } from './utils/delimiters.js'
+import { formatNumber } from './utils/number-format.js'
 import { RegexError, compilePattern } from './utils/regex.js'
 import { createWildcardMatcher } from './utils/wildcard.js'
 
@@ -1081,53 +1082,38 @@ export function T(value) {
  * @returns
  */
 export function TEXT(value, format_text) {
-  if (value === undefined || value instanceof Error || format_text instanceof Error) {
+  if (arguments.length < 2) {
     return error.na
   }
 
-  if (value instanceof Date) {
-    return value.toISOString().slice(0, 10)
+  if (value instanceof Error) {
+    return value
   }
 
-  if (format_text === undefined || format_text === null) {
-    return ''
+  const code = toText(format_text)
+
+  if (code instanceof Error || code === '') {
+    return code
   }
 
-  if (typeof format_text === 'number') {
-    return String(format_text)
-  }
-
-  if (typeof format_text !== 'string') {
+  if (Array.isArray(value)) {
     return error.value
   }
 
-  const currencySymbol = format_text.startsWith('$') ? '$' : ''
-  const isPercent = format_text.endsWith('%')
-  format_text = format_text.replace(/%/g, '').replace(/\$/g, '')
+  // a logical value is a text here, and so is a text that is no number or date
+  const isText = typeof value === 'boolean' || (typeof value === 'string' && parseValueText(value) === undefined)
+  const shown = isText ? value : toNumber(value)
 
-  // count all 0s after the decimal point
-  const decimalPlaces = format_text.includes('.') ? format_text.split('.')[1].match(/0/g).length : 0
-
-  const noCommas = !format_text.includes(',')
-
-  if (isPercent) {
-    value = value * 100
+  if (shown instanceof Error) {
+    return shown
   }
 
-  value = FIXED(value, decimalPlaces, noCommas)
-
-  if (value.startsWith('-')) {
-    value = value.replace('-', '')
-    value = '-' + currencySymbol + value
-  } else {
-    value = currencySymbol + value
+  try {
+    return checkLength(formatNumber(code, shown) ?? error.value)
+  } catch {
+    // the code is not valid
+    return error.value
   }
-
-  if (isPercent) {
-    value = value + '%'
-  }
-
-  return value
 }
 
 /**

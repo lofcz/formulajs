@@ -362,19 +362,58 @@ describe('Text', () => {
     })
 
     it('should handle errors', () => {
-      expect(text.TEXT(error.value, '0.00%')).to.equal(error.na)
+      expect(text.TEXT(error.value, '0.00%')).to.equal(error.value)
       expect(text.TEXT(0.89, error.na)).to.equal(error.na)
-      expect(text.TEXT(error.value, error.na)).to.equal(error.na)
+      expect(text.TEXT(error.value, error.na)).to.equal(error.value)
       expect(text.TEXT(123, undefined)).to.equal('')
       expect(text.TEXT(123, null)).to.equal('')
       expect(text.TEXT(123, 111)).to.equal('111')
-      expect(text.TEXT(123, true)).to.equal(error.value)
+      expect(text.TEXT(5, '0.00.[')).to.equal(error.value)
+      expect(text.TEXT([[1, 2]], '0')).to.equal(error.value)
     })
 
-    describe('does not support date formatting but should not crash', () => {
-      it('should return ISO formatted Date', () => {
-        expect(text.TEXT(new Date(2023, 3, 11, 12), 'DD MMMM, YYYY')).to.equal('2023-04-11')
-      })
+    it('should take empty values, texts and logical values', () => {
+      expect(text.TEXT(null, '0.00')).to.equal('0.00')
+      expect(text.TEXT(undefined, '0.00')).to.equal('0.00')
+      expect(text.TEXT('1,234.5', '0.00')).to.equal('1234.50')
+      expect(text.TEXT('3/15/2024', 'yyyy-mm-dd')).to.equal('2024-03-15')
+      expect(text.TEXT('abc', '0.00')).to.equal('abc')
+      expect(text.TEXT('abc', '0;-0;0;"<"@">"')).to.equal('<abc>')
+      expect(text.TEXT(true, '0')).to.equal('TRUE')
+      expect(text.TEXT(1234.5, 0)).to.equal('1235')
+    })
+
+    // examples of the page of TEXT at support.microsoft.com
+    it.each([
+      [1234.567, '$#,##0.00', '$1,234.57'],
+      [44271, 'MM/DD/YY', '03/16/21'],
+      [44271, 'DDDD', 'Tuesday'],
+      [0.55625, 'H:MM AM/PM', '1:21 PM'],
+      [0.285, '0.0%', '28.5%'],
+      [4.34, '# ?/?', '4 1/3'],
+      [12200000, '0.00E+00', '1.22E+07'],
+      [1234567898, '[<=9999999]###-####;(###) ###-####', '(123) 456-7898'],
+      [1234, '0000000', '0001234'],
+      [123456, "##0° 00' 00''", "12° 34' 56''"]
+    ])('TEXT(%d, %s) = %s', (value, format, expected) => {
+      expect(text.TEXT(value, format)).to.equal(expected)
+    })
+
+    // recorded in Excel
+    it('should round times to the second and know the limits of the calendar', () => {
+      expect(text.TEXT(0.7601, 'hh:mm:ss')).to.equal('18:14:33')
+      expect(text.TEXT(0.7601, 'mm:ss.0')).to.equal('14:32.6')
+      expect(text.TEXT(0.00001, 'yyyy-mm-dd hh:mm:ss')).to.equal('1900-01-00 00:00:01')
+      expect(text.TEXT(2958465.999995, 'yyyy-mm-dd hh:mm:ss')).to.equal(error.value)
+      expect(text.TEXT(-1, 'yyyy-mm-dd')).to.equal(error.value)
+      expect(text.TEXT(-1, '[h]')).to.equal('-24')
+      expect(text.TEXT(1e15, '[ss]')).to.equal('86400000000000000000')
+      expect(text.TEXT(-1, '[h]:mm')).to.equal(error.value)
+    })
+
+    it('should take a Date by its local calendar', () => {
+      expect(text.TEXT(new Date(2023, 3, 11, 12), 'DD MMMM, YYYY')).to.equal('11 April, 2023')
+      expect(text.TEXT(new Date(NaN), '0')).to.equal(error.value)
     })
   })
 

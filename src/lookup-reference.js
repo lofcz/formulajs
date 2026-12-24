@@ -2,6 +2,228 @@ import jStat from 'jstat'
 
 import * as error from './utils/error.js'
 import * as utils from './utils/common.js'
+import {
+  blankTo0,
+  bool,
+  checkSize,
+  flatten,
+  int,
+  isBlank,
+  lift,
+  lookupResult,
+  num,
+  padValue,
+  single,
+  to2D,
+  transpose,
+  vectorOf
+} from './utils/arrays.js'
+import { LookupVector, sortCompare } from './utils/lookup-vector.js'
+
+/** Normalise a lookup value: errors propagate, blank looks up "". */
+function lookupValueOf(v) {
+  const s = single(v)
+  if (s instanceof Error) {
+    throw s
+  }
+  return isBlank(s) ? '' : s
+}
+
+/** Mode argument: rounded down; an empty cell is 0, only omission is `def`. */
+function modeArg(v, def) {
+  return v === undefined ? def : Math.floor(num(v))
+}
+
+function parseMatchMode(v) {
+  const mm = modeArg(v, 0)
+  if (![0, -1, 1, 2, 3].includes(mm)) {
+    throw error.value
+  }
+  return mm
+}
+
+function parseSearchMode(v, matchMode) {
+  const sm = modeArg(v, 1)
+  if (sm !== 1 && sm !== -1 && sm !== 2 && sm !== -2) {
+    throw error.value
+  }
+  if (matchMode >= 2 && (sm === 2 || sm === -2)) {
+    throw error.value
+  }
+  return sm
+}
+
+function tableLookup(lookupValue, table, index, rangeLookup, horizontal) {
+  const t = to2D(table)
+  const keys = horizontal ? t[0] : t.map((r) => r[0])
+  const size = horizontal ? t.length : t[0].length
+  const vector = new LookupVector(keys, lookupValue)
+  return lift([lookupValue, index, rangeLookup], (v, i, range) => {
+    const approx = bool(range, true)
+    const n = int(i)
+    if (n < 1) {
+      throw error.value
+    }
+    const value = lookupValueOf(v)
+    const idx = approx ? vector.approx(value, 1) : vector.exact(value, true)
+    if (idx < 0) {
+      return error.na
+    }
+    if (n > size) {
+      throw error.ref
+    }
+    return blankTo0(horizontal ? t[n - 1][idx] : t[idx][n - 1])
+  })
+}
+
+function includeFlag(v) {
+  if (v instanceof Error) {
+    throw v
+  }
+  if (isBlank(v)) {
+    return false
+  }
+  if (typeof v === 'boolean') {
+    return v
+  }
+  if (typeof v === 'number') {
+    return v !== 0
+  }
+  throw error.value
+}
+
+function parseOrder(v) {
+  const o = int(v, 1)
+  if (o !== 1 && o !== -1) {
+    throw error.value
+  }
+  return o
+}
+
+function stableSort(items, compare) {
+  return items
+    .map((item, i) => ({ item, i }))
+    .sort((x, y) => compare(x.item, y.item) || x.i - y.i)
+    .map((x) => x.item)
+}
+
+function uniqueKey(line) {
+  return line
+    .map((v) => {
+      if (isBlank(v)) {
+        return 'e:'
+      }
+      if (v instanceof Error) {
+        return `x:${v.message}`
+      }
+      if (typeof v === 'number') {
+        return `n:${v}`
+      }
+      if (typeof v === 'boolean') {
+        return `b:${v}`
+      }
+      const text = String(v).toLowerCase()
+      return `s${text.length}:${text}`
+    })
+    .join('\u0000')
+}
+
+function dimension(v, def) {
+  const n = int(v, def)
+  if (n < 0) {
+    throw error.value
+  }
+  if (n === 0) {
+    throw error.calc
+  }
+  return n
+}
+
+/** [start, end) of the slice kept by TAKE (count > 0 from the start). */
+function takeSpan(count, size) {
+  if (count === 0) {
+    throw error.calc
+  }
+  const n = Math.min(Math.abs(count), size)
+  return count > 0 ? [0, n] : [size - n, size]
+}
+
+function dropSpan(count, size) {
+  const n = Math.min(Math.abs(count), size)
+  const span = count >= 0 ? [n, size] : [0, size - n]
+  if (span[0] >= span[1]) {
+    throw error.calc
+  }
+  return span
+}
+
+function slice2D(a, [r0, r1], [c0, c1]) {
+  return a.slice(r0, r1).map((row) => row.slice(c0, c1))
+}
+
+function toVector(array, ignore, scanByColumn) {
+  const mode = int(ignore, 0)
+  if (mode < 0 || mode > 3) {
+    throw error.value
+  }
+  const byCol = bool(scanByColumn, false)
+  const values = flatten(to2D(array), byCol).filter((v) => {
+    if ((mode === 1 || mode === 3) && isBlank(v)) {
+      return false
+    }
+    if ((mode === 2 || mode === 3) && v instanceof Error) {
+      return false
+    }
+    return true
+  })
+  if (values.length === 0) {
+    throw error.calc
+  }
+  return values
+}
+
+function wrap(vector, wrapCount, padWith, byCol) {
+  const vec = vectorOf(to2D(vector))
+  if (!vec) {
+    throw error.value
+  }
+  const count = int(wrapCount)
+  if (count < 1 || count > 2147483647) {
+    throw error.num
+  }
+  if (count >= vec.length) {
+    return byCol ? vec.map((v) => [v]) : [vec.slice()]
+  }
+  const pad = padValue(padWith)
+  const lines = Math.ceil(vec.length / count)
+  const out = []
+  for (let i = 0; i < lines; i += 1) {
+    const line = []
+    for (let j = 0; j < count; j += 1) {
+      const k = i * count + j
+      line.push(k < vec.length ? vec[k] : pad)
+    }
+    out.push(line)
+  }
+  return byCol ? transpose(out) : out
+}
+
+function chosenIndices(args, size) {
+  if (args.length === 0) {
+    throw error.value
+  }
+  const out = []
+  args.forEach((arg) => {
+    flatten(to2D(arg)).forEach((v) => {
+      const n = int(isBlank(v) ? 0 : v)
+      if (n === 0 || Math.abs(n) > size) {
+        throw error.value
+      }
+      out.push(n > 0 ? n - 1 : size + n)
+    })
+  })
+  return out
+}
 
 /**
  * Chooses a value from a list of values.
@@ -43,31 +265,12 @@ export function CHOOSE() {
  * @param {*} col_nums additionnal column indexes
  * @returns
  */
-export function CHOOSECOLS(array, col_num1, ...col_nums) {
-  if (!Array.isArray(array)) return error.value
-
-  const colArgs = utils.flatten([col_num1, ...col_nums])
-  const [rowsSize, colsSize] = utils.getMatrixSize(array)
-  const notInRange = colArgs.some((col_num) => {
-    if (!utils.isDefined(col_num)) return true
-
-    const absColNum = Math.abs(col_num)
-    return !(0 < absColNum && absColNum <= colsSize)
+export function CHOOSECOLS(array, ...col_nums) {
+  return utils.catchError(() => {
+    const a = to2D(array)
+    const idx = chosenIndices(col_nums, a[0].length)
+    return a.map((row) => idx.map((c) => row[c]))
   })
-  if (notInRange) return error.value
-
-  const targetColNums = colArgs.map((col_num) => {
-    return col_num < 0 ? col_num + colsSize + 1 : col_num
-  })
-
-  const arrayResult = new Array(rowsSize)
-  for (let iRow = 0; iRow < rowsSize; iRow++) {
-    arrayResult[iRow] = new Array(targetColNums.length)
-    for (let iCol = 0; iCol < targetColNums.length; iCol++) {
-      arrayResult[iRow][iCol] = array[iRow][targetColNums[iCol] - 1] ?? 0
-    }
-  }
-  return arrayResult
 }
 
 /**
@@ -80,31 +283,12 @@ export function CHOOSECOLS(array, col_num1, ...col_nums) {
  * @param {*} row_nums additionnal row indexes
  * @returns
  */
-export function CHOOSEROWS(array, row_num1, ...row_nums) {
-  if (!Array.isArray(array)) return error.value
-
-  const rowArgs = utils.flatten([row_num1, ...row_nums])
-  const notInRange = rowArgs.some((row_num) => {
-    if (!utils.isDefined(row_num)) return true
-
-    const absRowNum = Math.abs(row_num)
-    return !(0 < absRowNum && absRowNum <= array.length)
+export function CHOOSEROWS(array, ...row_nums) {
+  return utils.catchError(() => {
+    const a = to2D(array)
+    const idx = chosenIndices(row_nums, a.length)
+    return idx.map((r) => a[r].slice())
   })
-
-  if (notInRange) return error.value
-
-  const targetRowNums = rowArgs.map((row_num) => {
-    return row_num < 0 ? row_num + array.length + 1 : row_num
-  })
-
-  return targetRowNums.reduce((selectedRows, row_num_selection) => {
-    const clonedRow = [...array[--row_num_selection]].map((value) => {
-      return utils.isDefined(value) ? value : 0
-    })
-
-    selectedRows.push(clonedRow)
-    return selectedRows
-  }, [])
 }
 
 /**
@@ -171,53 +355,16 @@ export function COLUMNS(array) {
  * @returns
  */
 export function DROP(array, rows, columns) {
-  if (utils.anyIsError(array, rows, columns)) {
-    return utils.anyError(array, rows, columns)
+  if (arguments.length < 2) {
+    return error.na
   }
 
-  if (!(array instanceof Array)) {
-    return error.value
-  }
-
-  const dropResult = []
-  const [rowsSize, colsSize] = utils.getMatrixSize(array)
-
-  let iRowStart = 0,
-    iRowEnd = rowsSize
-  if (typeof rows === 'number') {
-    const absRowsArg = Math.abs(rows)
-    if (absRowsArg > rowsSize) {
-      return error.calc
-    }
-
-    if (rows > 0) {
-      iRowStart = rows
-    } else if (rows < 0) {
-      iRowEnd += rows
-    }
-  }
-
-  let iColStart = 0,
-    iColEnd = colsSize
-  if (typeof columns === 'number') {
-    const absColumnsArg = Math.abs(columns)
-    if (absColumnsArg > colsSize) {
-      return error.calc
-    }
-
-    if (columns > 0) {
-      iColStart = columns
-    } else if (columns < 0) {
-      iColEnd += columns
-    }
-  }
-
-  for (let iRow = iRowStart; iRow < iRowEnd; iRow++) {
-    const shallowClonedRow = [...array[iRow].slice(iColStart, iColEnd).map((value) => value ?? 0)]
-    dropResult.push(shallowClonedRow)
-  }
-
-  return dropResult
+  return utils.catchError(() => {
+    const a = to2D(array)
+    const rs = isBlank(rows) ? [0, a.length] : dropSpan(int(rows), a.length)
+    const cs = isBlank(columns) ? [0, a[0].length] : dropSpan(int(columns), a[0].length)
+    return slice2D(a, rs, cs)
+  })
 }
 
 /**
@@ -231,26 +378,71 @@ export function DROP(array, rows, columns) {
  * @param {*} pad_with The value with which to pad. If missing, #N/A will be used.
  */
 export function EXPAND(array, rows, columns, pad_with) {
-  const [rowSizeOriginal, columnSizeOriginal] = utils.getMatrixSize(array)
-
-  if (!utils.isDefined(rows)) rows = rowSizeOriginal
-  if (!utils.isDefined(columns)) columns = columnSizeOriginal
-
-  if (rows < rowSizeOriginal) return error.value
-  if (columns < columnSizeOriginal) return error.value
-
-  const result = utils.createMatrix(rows, columns)
-  for (let iRow = 0; iRow < rows; iRow++) {
-    for (let iCol = 0; iCol < columns; iCol++) {
-      let value = array[iRow]?.[iCol]
-      if (!utils.isDefined(value))
-        value = iRow < rowSizeOriginal && iCol < columnSizeOriginal ? 0 : (pad_with ?? error.na)
-
-      result[iRow][iCol] = value
-    }
+  if (arguments.length < 1) {
+    return error.na
   }
 
-  return result
+  return utils.catchError(() => {
+    const a = to2D(array)
+    const r = isBlank(rows) ? a.length : int(rows)
+    const c = isBlank(columns) ? a[0].length : int(columns)
+    if (r < a.length || c < a[0].length) {
+      throw error.value
+    }
+    checkSize(r, c)
+    const pad = padValue(pad_with)
+    const out = new Array(r)
+    for (let i = 0; i < r; i += 1) {
+      const row = new Array(c)
+      for (let j = 0; j < c; j += 1) {
+        row[j] = i < a.length && j < a[0].length ? a[i][j] : pad
+      }
+      out[i] = row
+    }
+    return out
+  })
+}
+
+/**
+ * Filters a range or array by criteria.
+ *
+ * Category: Lookup and reference
+ *
+ * @param {*} array The array or range.
+ * @param {*} include Logical values, one for each row or column of the array.
+ * @param {*} [if_empty] Optional. What to return when nothing is left, #CALC! if omitted.
+ * @returns
+ */
+export function FILTER(array, include, if_empty) {
+  if (arguments.length < 2) {
+    return error.na
+  }
+
+  return utils.catchError(() => {
+    const a = to2D(array)
+    const inc = to2D(include)
+    const rows = a.length
+    const cols = a[0].length
+    let out
+    if (inc[0].length === 1 && inc.length === rows) {
+      out = a.filter((_, r) => includeFlag(inc[r][0]))
+    } else if (inc.length === 1 && inc[0].length === cols) {
+      const keep = inc[0].map(includeFlag)
+      out = a.map((row) => row.filter((_, c) => keep[c]))
+      if (out[0].length === 0) {
+        out = []
+      }
+    } else {
+      throw error.value
+    }
+    if (out.length === 0) {
+      if (!isBlank(if_empty)) {
+        return if_empty
+      }
+      throw error.calc
+    }
+    return out
+  })
 }
 
 /**
@@ -265,7 +457,44 @@ export function EXPAND(array, rows, columns, pad_with) {
  * @returns
  */
 export function HLOOKUP(lookup_value, table_array, row_index_num, range_lookup) {
-  return VLOOKUP(lookup_value, utils.transpose(table_array), row_index_num, range_lookup)
+  if (arguments.length < 3) {
+    return error.na
+  }
+
+  return utils.catchError(() => {
+    return tableLookup(lookup_value, table_array, row_index_num, range_lookup, true)
+  })
+}
+
+/**
+ * Appends arrays horizontally and in sequence to return a larger array.
+ *
+ * Category: Lookup and reference
+ *
+ * @param {*} array
+ * @param  {...*} otherArrays
+ * @returns
+ */
+export function HSTACK(...arrays) {
+  if (arrays.length === 0) {
+    return error.na
+  }
+
+  return utils.catchError(() => {
+    const parts = arrays.map(to2D)
+    const rows = Math.max(...parts.map((p) => p.length))
+    const out = []
+    for (let r = 0; r < rows; r += 1) {
+      const row = []
+      parts.forEach((p) => {
+        for (let c = 0; c < p[0].length; c += 1) {
+          row.push(r < p.length ? p[r][c] : error.na)
+        }
+      })
+      out.push(row)
+    }
+    return out
+  })
 }
 
 /**
@@ -280,38 +509,57 @@ export function HLOOKUP(lookup_value, table_array, row_index_num, range_lookup) 
  * @param {*} [column_num] Optional. Selects the column in array from which to return a value. If column_num is omitted, row_num is required.
  * @returns
  */
-export function INDEX(array, row_num, column_num) {
-  const someError = utils.anyError(array, row_num, column_num)
-
-  if (someError) {
-    return someError
+export function INDEX(array, row_num, column_num, area_num) {
+  if (arguments.length < 2) {
+    return error.na
   }
 
-  if (!Array.isArray(array)) {
-    return error.value
+  if (array === undefined || array instanceof Error) {
+    return array || error.value
   }
 
-  const isOneDimensionRange = array.length > 0 && !Array.isArray(array[0])
-
-  if (isOneDimensionRange && !column_num) {
-    column_num = row_num
-    row_num = 1
-  } else {
-    column_num = column_num || 1
-    row_num = row_num || 1
-  }
-
-  if (column_num < 0 || row_num < 0) {
-    return error.value
-  }
-
-  if (isOneDimensionRange && row_num === 1 && column_num <= array.length) {
-    return array[column_num - 1]
-  } else if (row_num <= array.length && column_num <= array[row_num - 1].length) {
-    return array[row_num - 1][column_num - 1]
-  }
-
-  return error.ref
+  return utils.catchError(() => {
+    if (!isBlank(area_num)) {
+      const area = int(area_num)
+      if (area < 1) {
+        throw error.value
+      }
+      // An array has one area
+      if (area !== 1) {
+        throw error.ref
+      }
+    }
+    const a = to2D(array)
+    const rows = a.length
+    const cols = a[0].length
+    const colOmitted = isBlank(column_num)
+    return lift([row_num, column_num], (r, c) => {
+      let ri = isBlank(r) ? 0 : int(r)
+      let ci = colOmitted || isBlank(c) ? 0 : int(c)
+      if (ri < 0 || ci < 0) {
+        throw error.value
+      }
+      if (colOmitted && rows === 1 && cols > 1) {
+        // A single row with one index: the index selects the column.
+        ci = ri
+        ri = 0
+      }
+      if (ri > rows || ci > cols) {
+        throw error.ref
+      }
+      let out
+      if (ri === 0 && ci === 0) {
+        out = a.map((row) => row.slice())
+      } else if (ri === 0) {
+        out = a.map((row) => [row[ci - 1]])
+      } else if (ci === 0) {
+        out = [a[ri - 1].slice()]
+      } else {
+        out = [[a[ri - 1][ci - 1]]]
+      }
+      return lookupResult(out)
+    })
+  })
 }
 
 /**
@@ -326,27 +574,41 @@ export function INDEX(array, row_num, column_num) {
 * @param {*} [result_array] Optional. A range that contains only one row or column. The result_array argument must be the same size as lookup_value. It has to be the same size.
  * @returns
  */
-export function LOOKUP(lookup_value, array, result_array) {
-  array = utils.flatten(array)
-  result_array = result_array ? utils.flatten(result_array) : array
-
-  const isNumberLookup = typeof lookup_value === 'number'
-  let result = error.na
-
-  for (let i = 0; i < array.length; i++) {
-    if (array[i] === lookup_value) {
-      return result_array[i]
-    } else if (
-      (isNumberLookup && array[i] <= lookup_value) ||
-      (typeof array[i] === 'string' && array[i].localeCompare(lookup_value) < 0)
-    ) {
-      result = result_array[i]
-    } else if (isNumberLookup && array[i] > lookup_value) {
-      return result
-    }
+export function LOOKUP(lookup_value, lookup_vector, result_vector) {
+  if (arguments.length < 2) {
+    return error.na
   }
 
-  return result
+  return utils.catchError(() => {
+    const lv = to2D(lookup_vector)
+    let keys
+    let results
+    if (isBlank(result_vector)) {
+      // Array form: search the first row/column along the longer dimension,
+      // return from the last row/column.
+      if (lv[0].length > lv.length) {
+        ;[keys] = lv
+        results = lv[lv.length - 1]
+      } else {
+        keys = lv.map((r) => r[0])
+        results = lv.map((r) => r[r.length - 1])
+      }
+    } else {
+      keys = vectorOf(lv)
+      results = vectorOf(to2D(result_vector))
+      if (!keys || !results) {
+        throw error.na
+      }
+    }
+    const vector = new LookupVector(keys, lookup_value)
+    return lift([lookup_value], (v) => {
+      const idx = vector.approx(lookupValueOf(v), 1)
+      if (idx < 0 || idx >= results.length) {
+        return error.na
+      }
+      return blankTo0(results[idx])
+    })
+  })
 }
 
 /**
@@ -360,79 +622,63 @@ export function LOOKUP(lookup_value, array, result_array) {
  * @returns
  */
 export function MATCH(lookup_value, lookup_array, match_type) {
-  if ((!lookup_value && lookup_value !== 0) || !lookup_array) {
+  if (arguments.length < 2) {
     return error.na
   }
 
-  if (arguments.length === 2) {
-    match_type = 1
-  }
-
-  lookup_array = utils.flatten(lookup_array)
-
-  if (!(lookup_array instanceof Array)) {
-    return error.na
-  }
-
-  if (match_type !== -1 && match_type !== 0 && match_type !== 1) {
-    return error.na
-  }
-
-  let index
-  let indexValue
-
-  for (let idx = 0; idx < lookup_array.length; idx++) {
-    if (match_type === 1) {
-      if (lookup_array[idx] === lookup_value) {
-        return idx + 1
-      } else if (lookup_array[idx] < lookup_value) {
-        if (!indexValue) {
-          index = idx + 1
-          indexValue = lookup_array[idx]
-        } else if (lookup_array[idx] > indexValue) {
-          index = idx + 1
-          indexValue = lookup_array[idx]
-        }
-      }
-    } else if (match_type === 0) {
-      if (typeof lookup_value === 'string' && typeof lookup_array[idx] === 'string') {
-        const lookupValueStr = lookup_value
-          .toLowerCase()
-          .replace(/\?/g, '.')
-          .replace(/\*/g, '.*')
-          .replace(/~/g, '\\')
-          .replace(/\+/g, '\\+')
-          .replace(/\(/g, '\\(')
-          .replace(/\)/g, '\\)')
-          .replace(/\[/g, '\\[')
-          .replace(/\]/g, '\\]')
-
-        const regex = new RegExp('^' + lookupValueStr + '$')
-
-        if (regex.test(lookup_array[idx].toLowerCase())) {
-          return idx + 1
-        }
-      } else {
-        if (lookup_array[idx] === lookup_value) {
-          return idx + 1
-        }
-      }
-    } else if (match_type === -1) {
-      if (lookup_array[idx] === lookup_value) {
-        return idx + 1
-      } else if (lookup_array[idx] > lookup_value) {
-        if (!indexValue) {
-          index = idx + 1
-          indexValue = lookup_array[idx]
-        } else if (lookup_array[idx] < indexValue) {
-          index = idx + 1
-          indexValue = lookup_array[idx]
-        }
-      }
+  return utils.catchError(() => {
+    const vec = vectorOf(to2D(lookup_array))
+    if (!vec) {
+      throw error.na
     }
-  }
+    const mt = Math.sign(int(match_type, 1))
+    const vector = new LookupVector(vec, lookup_value)
+    return lift([lookup_value], (v) => {
+      const value = lookupValueOf(v)
+      const idx = mt === 0 ? vector.exact(value, true) : vector.approx(value, mt)
+      return idx < 0 ? error.na : idx + 1
+    })
+  })
+}
 
-  return index || error.na
+/**
+ * Returns an array of random numbers.
+ *
+ * Category: Lookup and reference
+ *
+ * @param {*} [rows] Optional. The number of rows, 1 if omitted.
+ * @param {*} [columns] Optional. The number of columns, 1 if omitted.
+ * @param {*} [min] Optional. The smallest number, 0 if omitted.
+ * @param {*} [max] Optional. The largest number, 1 if omitted.
+ * @param {*} [whole_number] Optional. TRUE for whole numbers.
+ * @returns
+ */
+export function RANDARRAY(rows, columns, min, max, whole_number) {
+  return utils.catchError(() => {
+    const r = dimension(rows, 1)
+    const c = dimension(columns, 1)
+    checkSize(r, c)
+    const lo = num(min, 0)
+    const hi = num(max, 1)
+    const whole = bool(whole_number, false)
+    if (lo > hi) {
+      throw error.value
+    }
+    const ilo = Math.ceil(lo)
+    const ihi = Math.floor(hi)
+    if (whole && ilo > ihi) {
+      throw error.value
+    }
+    const out = new Array(r)
+    for (let i = 0; i < r; i += 1) {
+      const row = new Array(c)
+      for (let j = 0; j < c; j += 1) {
+        row[j] = whole ? ilo + Math.floor(Math.random() * (ihi - ilo + 1)) : lo + Math.random() * (hi - lo)
+      }
+      out[i] = row
+    }
+    return out
+  })
 }
 
 /**
@@ -458,6 +704,37 @@ export function ROWS(array) {
 
   return jStat.rows(array)
 }
+
+/**
+ * Returns a list of sequential numbers in an array.
+ *
+ * Category: Lookup and reference
+ *
+ * @param {*} rows The number of rows.
+ * @param {*} [columns] Optional. The number of columns, 1 if omitted.
+ * @param {*} [start] Optional. The first number, 1 if omitted.
+ * @param {*} [step] Optional. The step between the numbers, 1 if omitted.
+ * @returns
+ */
+export function SEQUENCE(rows, columns, start, step) {
+  return utils.catchError(() => {
+    const r = dimension(rows, 1)
+    const c = dimension(columns, 1)
+    checkSize(r, c)
+    const s = num(start, 1)
+    const st = num(step, 1)
+    const out = new Array(r)
+    for (let i = 0; i < r; i += 1) {
+      const row = new Array(c)
+      for (let j = 0; j < c; j += 1) {
+        row[j] = s + st * (i * c + j)
+      }
+      out[i] = row
+    }
+    return out
+  })
+}
+
 /**
  * Returns a sorted array of the elements in an array. The returned array is the same shape as the provided array argument.
  *
@@ -469,46 +746,99 @@ export function ROWS(array) {
  * @param {*} [by_col] Optional. A logical value indicating the desired sort direction; FALSE to sort by row (default), TRUE to sort by column
  * @returns
  */
-export function SORT(array, sort_index = 1, sort_order = 1, by_col = false) {
-  if (!array || !Array.isArray(array)) {
+export function SORT(array, sort_index, sort_order, by_col) {
+  if (arguments.length < 1) {
     return error.na
   }
 
-  if (array.length === 0) {
-    return 0
-  }
-
-  sort_index = utils.parseNumber(sort_index)
-  if (!sort_index || sort_index < 1) {
-    return error.value
-  }
-
-  sort_order = utils.parseNumber(sort_order)
-  if (sort_order !== 1 && sort_order !== -1) {
-    return error.value
-  }
-
-  by_col = utils.parseBool(by_col)
-  if (typeof by_col !== 'boolean') {
-    return error.name
-  }
-
-  const sortArray = (arr) =>
-    arr.sort((a, b) => {
-      a = utils.parseString(a[sort_index - 1])
-      b = utils.parseString(b[sort_index - 1])
-
-      return sort_order === 1 ? (a < b ? sort_order * -1 : sort_order) : a > b ? sort_order : sort_order * -1
+  return utils.catchError(() => {
+    const byColumn = bool(by_col, false)
+    const a = byColumn ? transpose(to2D(array)) : to2D(array)
+    const width = a[0].length
+    const indices = isBlank(sort_index) ? [1] : flatten(to2D(sort_index)).map((v) => int(v))
+    let orders = isBlank(sort_order) ? [1] : flatten(to2D(sort_order)).map(parseOrder)
+    indices.forEach((i) => {
+      if (i < 1 || i > width) {
+        throw error.value
+      }
     })
+    if (orders.length !== indices.length) {
+      if (orders.length === 1) {
+        orders = indices.map(() => orders[0])
+      } else {
+        throw error.value
+      }
+    }
+    const sorted = stableSort(a, (x, y) => {
+      for (let k = 0; k < indices.length; k += 1) {
+        const c = sortCompare(x[indices[k] - 1], y[indices[k] - 1], orders[k])
+        if (c !== 0) {
+          return c
+        }
+      }
+      return 0
+    })
+    return byColumn ? transpose(sorted) : sorted
+  })
+}
 
-  const matrix = utils.fillMatrix(array)
-  const result = by_col ? utils.transpose(matrix) : matrix
+/**
+ * Sorts a range or array by the values of other ranges or arrays.
+ *
+ * Category: Lookup and reference
+ *
+ * @param {*} array The array or range.
+ * @param {*} args by_array1, sort_order1, by_array2, sort_order2, ... The rows or columns to sort by, each with 1 for ascending order, the default, or -1 for descending order.
+ * @returns
+ */
+export function SORTBY(array, ...rest) {
+  if (rest.length < 1) {
+    return error.na
+  }
 
-  return sort_index >= 1 && sort_index <= result[0].length
-    ? by_col
-      ? utils.transpose(sortArray(result))
-      : sortArray(result)
-    : error.value
+  return utils.catchError(() => {
+    const a = to2D(array)
+    const rows = a.length
+    const cols = a[0].length
+    const keys = []
+    let byRows = null
+    for (let i = 0; i < rest.length; i += 2) {
+      const b = to2D(rest[i])
+      const order = parseOrder(rest[i + 1])
+      let vertical
+      if (b[0].length === 1 && b.length === rows) {
+        vertical = true
+      } else if (b.length === 1 && b[0].length === cols) {
+        vertical = false
+      } else {
+        throw error.value
+      }
+      if (byRows === null) {
+        byRows = vertical
+      } else if (byRows !== vertical) {
+        throw error.value
+      }
+      keys.push({ values: vertical ? b.map((r) => r[0]) : b[0], order })
+    }
+    const positions = []
+    const count = byRows ? rows : cols
+    for (let i = 0; i < count; i += 1) {
+      positions.push(i)
+    }
+    const order = stableSort(positions, (x, y) => {
+      for (let k = 0; k < keys.length; k += 1) {
+        const c = sortCompare(keys[k].values[x], keys[k].values[y], keys[k].order)
+        if (c !== 0) {
+          return c
+        }
+      }
+      return 0
+    })
+    if (byRows) {
+      return order.map((r) => a[r].slice())
+    }
+    return a.map((row) => order.map((c) => row[c]))
+  })
 }
 
 /**
@@ -522,62 +852,56 @@ export function SORT(array, sort_index = 1, sort_order = 1, by_col = false) {
  * @returns
  */
 export function TAKE(array, rows, columns) {
-  if (utils.anyIsError(array, rows, columns)) {
-    return utils.anyError(array, rows, columns)
+  if (arguments.length < 2) {
+    return error.na
   }
 
-  if (!(array instanceof Array)) {
-    return error.value
+  return utils.catchError(() => {
+    const a = to2D(array)
+    const rs = isBlank(rows) ? [0, a.length] : takeSpan(int(rows), a.length)
+    const cs = isBlank(columns) ? [0, a[0].length] : takeSpan(int(columns), a[0].length)
+    return slice2D(a, rs, cs)
+  })
+}
+
+/**
+ * Returns an array as a single column.
+ *
+ * Category: Lookup and reference
+ *
+ * @param {*} array The array or range.
+ * @param {*} [ignore] Optional. 0 to keep all values, 1 to ignore blanks, 2 to ignore errors, 3 to ignore both.
+ * @param {*} [scan_by_column] Optional. TRUE to read the array by column instead of by row.
+ * @returns
+ */
+export function TOCOL(array, ignore, scan_by_column) {
+  if (arguments.length < 1) {
+    return error.na
   }
 
-  const [rowsSize, colsSize] = utils.getMatrixSize(array)
+  return utils.catchError(() => {
+    return toVector(array, ignore, scan_by_column).map((v) => [v])
+  })
+}
 
-  let iRowStart = 0,
-    iRowEnd = rowsSize - 1
-  if (typeof rows === 'number') {
-    if (rows === 0) {
-      return error.calc
-    } else {
-      const rowAbs = Math.abs(rows)
-      if (rowAbs <= rowsSize) {
-        if (rows < 0) {
-          iRowStart = rowsSize + rows
-        } else {
-          iRowEnd = rows - 1
-        }
-      }
-    }
+/**
+ * Returns an array as a single row.
+ *
+ * Category: Lookup and reference
+ *
+ * @param {*} array The array or range.
+ * @param {*} [ignore] Optional. 0 to keep all values, 1 to ignore blanks, 2 to ignore errors, 3 to ignore both.
+ * @param {*} [scan_by_column] Optional. TRUE to read the array by column instead of by row.
+ * @returns
+ */
+export function TOROW(array, ignore, scan_by_column) {
+  if (arguments.length < 1) {
+    return error.na
   }
 
-  let iColStart = 0,
-    iColEnd = colsSize - 1
-  if (typeof columns === 'number') {
-    if (columns === 0) {
-      return error.calc
-    } else {
-      const colAbs = Math.abs(columns)
-      if (colAbs <= colsSize) {
-        if (columns < 0) {
-          iColStart = colsSize + columns
-        } else {
-          iColEnd = columns - 1
-        }
-      }
-    }
-  }
-
-  const takeResult = utils.createMatrix(iRowEnd - iRowStart + 1, iColEnd - iColStart + 1)
-  let iRowResult = -1,
-    iColResult
-  for (let iRow = iRowStart; iRow <= iRowEnd; iRow++) {
-    iRowResult++
-    iColResult = -1
-    for (let iCol = iColStart; iCol <= iColEnd; iCol++) {
-      takeResult[iRowResult][++iColResult] = array[iRow]?.[iCol] ?? 0
-    }
-  }
-
-  return takeResult
+  return utils.catchError(() => {
+    return [toVector(array, ignore, scan_by_column)]
+  })
 }
 
 /**
@@ -599,36 +923,104 @@ export function TRANSPOSE(array) {
 }
 
 /**
+ * Leaves out the empty rows and columns at the edges of a range.
+ *
+ * Category: Lookup and reference
+ *
+ * @param {*} range The range to trim.
+ * @param {*} [trim_rows] Optional. 0 for none, 1 for leading, 2 for trailing, 3 for both, the default.
+ * @param {*} [trim_cols] Optional. The same for columns.
+ * @returns
+ */
+export function TRIMRANGE(range, trim_rows, trim_cols) {
+  if (arguments.length < 1) {
+    return error.na
+  }
+
+  return utils.catchError(() => {
+    const tr = int(trim_rows, 3)
+    const tc = int(trim_cols, 3)
+    if (tr < 0 || tr > 3 || tc < 0 || tc > 3) {
+      throw error.value
+    }
+    const a = to2D(range)
+    const rows = a.length
+    const cols = a[0].length
+    let r0 = rows
+    let r1 = -1
+    let c0 = cols
+    let c1 = -1
+    for (let r = 0; r < rows; r += 1) {
+      for (let c = 0; c < cols; c += 1) {
+        if (!isBlank(a[r][c])) {
+          if (r < r0) {
+            r0 = r
+          }
+          if (r > r1) {
+            r1 = r
+          }
+          if (c < c0) {
+            c0 = c
+          }
+          if (c > c1) {
+            c1 = c
+          }
+        }
+      }
+    }
+    if (r1 < 0) {
+      throw error.ref
+    }
+    const rs = [tr & 1 ? r0 : 0, tr & 2 ? r1 + 1 : rows]
+    const cs = [tc & 1 ? c0 : 0, tc & 2 ? c1 + 1 : cols]
+    return slice2D(a, rs, cs)
+  })
+}
+
+/**
  * Returns a list of unique values in a list or range.
  *
  * Category: Lookup and reference
  *
+ * @param {*} array The array or range.
+ * @param {*} [by_col] Optional. TRUE to compare columns instead of rows.
+ * @param {*} [exactly_once] Optional. TRUE to return only what occurs once.
  * @returns
  */
-export function UNIQUE() {
-  const result = []
-
-  for (let i = 0; i < arguments.length; ++i) {
-    let hasElement = false
-    const element = arguments[i]
-
-    // Check if we've already seen this element.
-
-    for (let j = 0; j < result.length; ++j) {
-      hasElement = result[j] === element
-
-      if (hasElement) {
-        break
-      }
-    }
-
-    // If we did not find it, add it to the result.
-    if (!hasElement) {
-      result.push(element)
-    }
+export function UNIQUE(array, by_col, exactly_once) {
+  if (arguments.length < 1) {
+    return error.na
   }
 
-  return result
+  return utils.catchError(() => {
+    const byColumn = bool(by_col, false)
+    const once = bool(exactly_once, false)
+    const a = to2D(array)
+    const lines = byColumn ? transpose(a) : a
+    const counts = new Map()
+    const keys = lines.map((line) => {
+      const key = uniqueKey(line)
+      counts.set(key, (counts.get(key) || 0) + 1)
+      return key
+    })
+    const seen = new Set()
+    const out = []
+    lines.forEach((line, i) => {
+      const key = keys[i]
+      if (once) {
+        if (counts.get(key) === 1) {
+          out.push(line.slice())
+        }
+      } else if (!seen.has(key)) {
+        seen.add(key)
+        out.push(line.slice())
+      }
+    })
+    if (out.length === 0) {
+      throw error.calc
+    }
+    return byColumn ? transpose(out) : out
+  })
 }
 
 /**
@@ -643,78 +1035,13 @@ export function UNIQUE() {
  * @returns
  */
 export function VLOOKUP(lookup_value, table_array, col_index_num, range_lookup) {
-  if (!table_array || !col_index_num) {
+  if (arguments.length < 3) {
     return error.na
   }
 
-  range_lookup = !(range_lookup === 0 || range_lookup === false)
-
-  let result = error.na
-  let exactMatchOnly = false
-
-  const isNumberLookup = typeof lookup_value === 'number'
-  const lookupValue = typeof lookup_value === 'string' ? lookup_value.toLowerCase() : lookup_value
-
-  for (let i = 0; i < table_array.length; i++) {
-    const row = table_array[i]
-    const rowValue = typeof row[0] === 'string' ? row[0].toLowerCase() : row[0]
-
-    if (rowValue === lookupValue) {
-      result = col_index_num < row.length + 1 ? row[col_index_num - 1] : error.ref
-      break
-    } else if (
-      !exactMatchOnly &&
-      ((isNumberLookup && range_lookup && rowValue <= lookup_value) ||
-        (range_lookup && typeof rowValue === 'string' && rowValue.localeCompare(lookup_value) < 0))
-    ) {
-      result = col_index_num < row.length + 1 ? row[col_index_num - 1] : error.ref
-    }
-
-    if (isNumberLookup && rowValue > lookup_value) {
-      exactMatchOnly = true
-    }
-  }
-
-  return result
-}
-
-/**
- * Appends arrays horizontally and in sequence to return a larger array.
- *
- * Category: Lookup and reference
- *
- * @param {*} array
- * @param  {...*} otherArrays
- * @returns
- */
-export function HSTACK(array, ...otherArrays) {
-  const arrays = [array, ...otherArrays]
-
-  let maxRowCount = 0
-  let totalColCount = 0
-  const colsPerArray = []
-  for (const currentArray of arrays) {
-    const [rowSize, colSize] = utils.getMatrixSize(currentArray)
-    maxRowCount = Math.max(maxRowCount, rowSize)
-    totalColCount += colSize
-    colsPerArray.push(colSize)
-  }
-
-  const arrayResult = Array.from({ length: maxRowCount }, () => new Array(totalColCount))
-
-  let iColResult = 0
-  for (let iArr = 0; iArr < arrays.length; iArr++) {
-    const currentArray = arrays[iArr]
-    const currentArrayColCount = colsPerArray[iArr]
-    for (let iCol = 0; iCol < currentArrayColCount; iCol++) {
-      for (let iRow = 0; iRow < maxRowCount; iRow++) {
-        arrayResult[iRow][iColResult] = currentArray[iRow]?.[iCol] ?? (iRow < currentArray.length ? 0 : error.na)
-      }
-      iColResult++
-    }
-  }
-
-  return arrayResult
+  return utils.catchError(() => {
+    return tableLookup(lookup_value, table_array, col_index_num, range_lookup, false)
+  })
 }
 
 /**
@@ -726,28 +1053,155 @@ export function HSTACK(array, ...otherArrays) {
  * @param  {...*} otherArrays
  * @returns
  */
-export function VSTACK(array, ...otherArrays) {
-  const arrays = [array, ...otherArrays]
-
-  let maxColCount = 0
-  let totalRowCount = 0
-  for (const currentArray of arrays) {
-    const [rowSize, colSize] = utils.getMatrixSize(currentArray)
-    maxColCount = Math.max(maxColCount, colSize)
-    totalRowCount += rowSize
+export function VSTACK(...arrays) {
+  if (arrays.length === 0) {
+    return error.na
   }
 
-  const arrayResult = new Array(totalRowCount)
-  let currentArray
-  let iRowResult = -1
-  while ((currentArray = arrays.shift()) !== undefined) {
-    for (let iRow = 0; iRow < currentArray.length; iRow++) {
-      arrayResult[++iRowResult] = new Array(maxColCount)
-      for (let iCol = 0; iCol < maxColCount; iCol++) {
-        arrayResult[iRowResult][iCol] = currentArray[iRow][iCol] ?? (iCol < currentArray[iRow].length ? 0 : error.na)
+  return utils.catchError(() => {
+    const parts = arrays.map(to2D)
+    const cols = Math.max(...parts.map((p) => p[0].length))
+    const out = []
+    parts.forEach((p) => {
+      p.forEach((line) => {
+        const row = line.slice()
+        while (row.length < cols) {
+          row.push(error.na)
+        }
+        out.push(row)
+      })
+    })
+    return out
+  })
+}
+
+/**
+ * Wraps a row or column of values by columns.
+ *
+ * Category: Lookup and reference
+ *
+ * @param {*} vector The row or column to wrap.
+ * @param {*} wrap_count The number of values per line.
+ * @param {*} [pad_with] Optional. The value for the missing cells, #N/A if omitted.
+ * @returns
+ */
+export function WRAPCOLS(vector, wrap_count, pad_with) {
+  if (arguments.length < 2) {
+    return error.na
+  }
+
+  return utils.catchError(() => {
+    return wrap(vector, wrap_count, pad_with, true)
+  })
+}
+
+/**
+ * Wraps a row or column of values by rows.
+ *
+ * Category: Lookup and reference
+ *
+ * @param {*} vector The row or column to wrap.
+ * @param {*} wrap_count The number of values per line.
+ * @param {*} [pad_with] Optional. The value for the missing cells, #N/A if omitted.
+ * @returns
+ */
+export function WRAPROWS(vector, wrap_count, pad_with) {
+  if (arguments.length < 2) {
+    return error.na
+  }
+
+  return utils.catchError(() => {
+    return wrap(vector, wrap_count, pad_with, false)
+  })
+}
+
+/**
+ * Searches a range or an array and returns the item corresponding to the first match it finds.
+ *
+ * Category: Lookup and reference
+ *
+ * @param {*} lookup_value The value to search for.
+ * @param {*} lookup_array The row or column to search.
+ * @param {*} return_array The array or range to return from.
+ * @param {*} [if_not_found] Optional. What to return when nothing matches, #N/A if omitted.
+ * @param {*} [match_mode] Optional. 0 for an exact match, -1 for it or the next smaller item, 1 for it or the next larger item, 2 for wildcards, 3 for a regular expression.
+ * @param {*} [search_mode] Optional. 1 to search from the first item, -1 from the last, 2 and -2 for a binary search of ascending or descending data.
+ * @returns
+ */
+export function XLOOKUP(lookup_value, lookup_array, return_array, if_not_found, match_mode, search_mode) {
+  if (arguments.length < 3) {
+    return error.na
+  }
+
+  return utils.catchError(() => {
+    const mm = parseMatchMode(match_mode)
+    const sm = parseSearchMode(search_mode, mm)
+    const la = to2D(lookup_array)
+    const ra = to2D(return_array)
+    let vertical
+    if (la.length === 1 && la[0].length === 1) {
+      if (ra.length === 1) {
+        vertical = true
+      } else if (ra[0].length === 1) {
+        vertical = false
+      } else {
+        throw error.value
       }
+    } else if (la[0].length === 1) {
+      vertical = true
+      if (ra.length !== la.length) {
+        throw error.value
+      }
+    } else if (la.length === 1) {
+      vertical = false
+      if (ra[0].length !== la[0].length) {
+        throw error.value
+      }
+    } else {
+      throw error.value
     }
+    const vector = new LookupVector(vectorOf(la), lookup_value)
+
+    return lift([lookup_value], (v) => {
+      const idx = vector.search(lookupValueOf(v), mm, sm)
+      if (idx < 0) {
+        if (!isBlank(if_not_found)) {
+          return if_not_found
+        }
+        return error.na
+      }
+      return lookupResult(vertical ? [ra[idx].slice()] : ra.map((r) => [r[idx]]))
+    })
+  })
+}
+
+/**
+ * Returns the relative position of an item in an array or range.
+ *
+ * Category: Lookup and reference
+ *
+ * @param {*} lookup_value The value to search for.
+ * @param {*} lookup_array The row or column to search.
+ * @param {*} [match_mode] Optional. 0 for an exact match, -1 for it or the next smaller item, 1 for it or the next larger item, 2 for wildcards, 3 for a regular expression.
+ * @param {*} [search_mode] Optional. 1 to search from the first item, -1 from the last, 2 and -2 for a binary search of ascending or descending data.
+ * @returns
+ */
+export function XMATCH(lookup_value, lookup_array, match_mode, search_mode) {
+  if (arguments.length < 2) {
+    return error.na
   }
 
-  return arrayResult
+  return utils.catchError(() => {
+    const mm = parseMatchMode(match_mode)
+    const sm = parseSearchMode(search_mode, mm)
+    const vec = vectorOf(to2D(lookup_array))
+    if (!vec) {
+      throw error.value
+    }
+    const vector = new LookupVector(vec, lookup_value)
+    return lift([lookup_value], (v) => {
+      const idx = vector.search(lookupValueOf(v), mm, sm)
+      return idx < 0 ? error.na : idx + 1
+    })
+  })
 }

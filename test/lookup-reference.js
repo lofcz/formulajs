@@ -68,13 +68,13 @@ describe('Lookup Reference', () => {
             ['ITEM_18', 'ITEM_20', 'ITEM_17', 'ITEM_20', 'ITEM_18']
           ])
         })
-        it('for column with empty cell => values will be replaced by 0', () => {
+        it('empty cells stay empty', () => {
           expect(
             lookup.CHOOSECOLS(
               [
                 ['ITEM_1', 'ITEM_2', 'ITEM_3', 'ITEM_4', 'ITEM_5'],
-                ['ITEM_6', 'ITEM_7', undefined, 'ITEM_9', 'ITEM_10'],
-                ['ITEM_11', undefined, 'ITEM_13', 'ITEM_14', null],
+                ['ITEM_6', 'ITEM_7', null, 'ITEM_9', 'ITEM_10'],
+                ['ITEM_11', null, 'ITEM_13', 'ITEM_14', null],
                 [null, 'ITEM_17', 'ITEM_18', null, 'ITEM_20']
               ],
               4,
@@ -85,8 +85,8 @@ describe('Lookup Reference', () => {
           ).to.eql([
             ['ITEM_4', 'ITEM_1', 'ITEM_2', 'ITEM_5'],
             ['ITEM_9', 'ITEM_6', 'ITEM_7', 'ITEM_10'],
-            ['ITEM_14', 'ITEM_11', 0, 0],
-            [0, 0, 'ITEM_17', 'ITEM_20']
+            ['ITEM_14', 'ITEM_11', null, null],
+            [null, null, 'ITEM_17', 'ITEM_20']
           ])
         })
         it('can provide col_num(s) as array', () => {
@@ -152,10 +152,10 @@ describe('Lookup Reference', () => {
           expect(
             lookup.CHOOSECOLS(
               [
-                ['ITEM_1', undefined, 'ITEM_3', 'ITEM_4', null],
+                ['ITEM_1', null, 'ITEM_3', 'ITEM_4', null],
                 [null, 'ITEM_7', 'ITEM_8', 'ITEM_9', 'ITEM_10'],
-                ['ITEM_11', 'ITEM_12', 'ITEM_13', undefined, 'ITEM_15'],
-                ['ITEM_16', 'ITEM_17', 'ITEM_18', undefined, 'ITEM_20']
+                ['ITEM_11', 'ITEM_12', 'ITEM_13', null, 'ITEM_15'],
+                ['ITEM_16', 'ITEM_17', 'ITEM_18', null, 'ITEM_20']
               ],
               [-1, -2],
               [-3],
@@ -165,10 +165,10 @@ describe('Lookup Reference', () => {
               5
             )
           ).to.eql([
-            [0, 'ITEM_4', 'ITEM_3', 0, 'ITEM_1', 'ITEM_1', 0, 'ITEM_3', 'ITEM_4', 0],
-            ['ITEM_10', 'ITEM_9', 'ITEM_8', 'ITEM_7', 0, 0, 'ITEM_7', 'ITEM_8', 'ITEM_9', 'ITEM_10'],
-            ['ITEM_15', 0, 'ITEM_13', 'ITEM_12', 'ITEM_11', 'ITEM_11', 'ITEM_12', 'ITEM_13', 0, 'ITEM_15'],
-            ['ITEM_20', 0, 'ITEM_18', 'ITEM_17', 'ITEM_16', 'ITEM_16', 'ITEM_17', 'ITEM_18', 0, 'ITEM_20']
+            [null, 'ITEM_4', 'ITEM_3', null, 'ITEM_1', 'ITEM_1', null, 'ITEM_3', 'ITEM_4', null],
+            ['ITEM_10', 'ITEM_9', 'ITEM_8', 'ITEM_7', null, null, 'ITEM_7', 'ITEM_8', 'ITEM_9', 'ITEM_10'],
+            ['ITEM_15', null, 'ITEM_13', 'ITEM_12', 'ITEM_11', 'ITEM_11', 'ITEM_12', 'ITEM_13', null, 'ITEM_15'],
+            ['ITEM_20', null, 'ITEM_18', 'ITEM_17', 'ITEM_16', 'ITEM_16', 'ITEM_17', 'ITEM_18', null, 'ITEM_20']
           ])
         })
       })
@@ -360,23 +360,23 @@ describe('Lookup Reference', () => {
           ['ITEM_1', 'ITEM_2', 'ITEM_3', 'ITEM_4']
         ])
       })
-      it('for line with empty cell => values will be replaced by 0', () => {
+      it('empty cells stay empty', () => {
         expect(
           lookup.CHOOSEROWS(
             [
               ['ITEM_1', 'ITEM_2', 'ITEM_3', 'ITEM_4'],
-              [undefined, 'ITEM_6', 'ITEM_7', null]
+              [null, 'ITEM_6', 'ITEM_7', null]
             ],
             2
           )
-        ).to.eql([[0, 'ITEM_6', 'ITEM_7', 0]])
+        ).to.eql([[null, 'ITEM_6', 'ITEM_7', null]])
         expect(
           lookup.CHOOSEROWS(
             [
               ['ITEM_1', 'ITEM_2', 'ITEM_3', 'ITEM_4'],
               ['ITEM_5', 'ITEM_6', 'ITEM_7', 'ITEM_8'],
               ['ITEM_9', 'ITEM_10', null, 'ITEM_12'],
-              [undefined, 'ITEM_14', 'ITEM_15', 'ITEM_16'],
+              [null, 'ITEM_14', 'ITEM_15', 'ITEM_16'],
               ['ITEM_17', 'ITEM_18', 'ITEM_19', 'ITEM_20']
             ],
             4,
@@ -386,10 +386,10 @@ describe('Lookup Reference', () => {
             1
           )
         ).to.eql([
-          [0, 'ITEM_14', 'ITEM_15', 'ITEM_16'],
+          [null, 'ITEM_14', 'ITEM_15', 'ITEM_16'],
           ['ITEM_5', 'ITEM_6', 'ITEM_7', 'ITEM_8'],
-          [0, 'ITEM_14', 'ITEM_15', 'ITEM_16'],
-          ['ITEM_9', 'ITEM_10', 0, 'ITEM_12'],
+          [null, 'ITEM_14', 'ITEM_15', 'ITEM_16'],
+          ['ITEM_9', 'ITEM_10', null, 'ITEM_12'],
           ['ITEM_1', 'ITEM_2', 'ITEM_3', 'ITEM_4']
         ])
       })
@@ -398,18 +398,18 @@ describe('Lookup Reference', () => {
           lookup.CHOOSEROWS(
             [
               ['ITEM_1', 'ITEM_2', 'ITEM_3', 'ITEM_4'],
-              [undefined, 'ITEM_6', 'ITEM_7', null]
+              [null, 'ITEM_6', 'ITEM_7', null]
             ],
             [2]
           )
-        ).to.eql([[0, 'ITEM_6', 'ITEM_7', 0]])
+        ).to.eql([[null, 'ITEM_6', 'ITEM_7', null]])
         expect(
           lookup.CHOOSEROWS(
             [
               ['ITEM_1', 'ITEM_2', 'ITEM_3', 'ITEM_4'],
               ['ITEM_5', 'ITEM_6', 'ITEM_7', 'ITEM_8'],
               ['ITEM_9', 'ITEM_10', null, 'ITEM_12'],
-              [undefined, 'ITEM_14', 'ITEM_15', 'ITEM_16'],
+              [null, 'ITEM_14', 'ITEM_15', 'ITEM_16'],
               ['ITEM_17', 'ITEM_18', 'ITEM_19', 'ITEM_20']
             ],
             [4, 2],
@@ -417,10 +417,10 @@ describe('Lookup Reference', () => {
             [3, 1]
           )
         ).to.eql([
-          [0, 'ITEM_14', 'ITEM_15', 'ITEM_16'],
+          [null, 'ITEM_14', 'ITEM_15', 'ITEM_16'],
           ['ITEM_5', 'ITEM_6', 'ITEM_7', 'ITEM_8'],
-          [0, 'ITEM_14', 'ITEM_15', 'ITEM_16'],
-          ['ITEM_9', 'ITEM_10', 0, 'ITEM_12'],
+          [null, 'ITEM_14', 'ITEM_15', 'ITEM_16'],
+          ['ITEM_9', 'ITEM_10', null, 'ITEM_12'],
           ['ITEM_1', 'ITEM_2', 'ITEM_3', 'ITEM_4']
         ])
       })
@@ -786,32 +786,32 @@ describe('Lookup Reference', () => {
         })
 
         describe('Empty cells on array', () => {
-          it('should be replaced by 0s on drop', () => {
+          it('stay empty on drop', () => {
             expect(
               lookup.DROP(
                 [
                   ['ITEM_1', 'ITEM_2', 'ITEM_3'],
-                  ['ITEM_4', 'ITEM_5', undefined],
+                  ['ITEM_4', 'ITEM_5', null],
                   ['ITEM_7', null, 'ITEM_9']
                 ],
                 1,
                 1
               )
             ).to.eql([
-              ['ITEM_5', 0],
-              [0, 'ITEM_9']
+              ['ITEM_5', null],
+              [null, 'ITEM_9']
             ])
             expect(
               lookup.DROP(
                 [
                   ['ITEM_1', 'ITEM_2', 'ITEM_3'],
-                  ['ITEM_4', 'ITEM_5', undefined],
+                  ['ITEM_4', 'ITEM_5', null],
                   ['ITEM_7', null, 'ITEM_9']
                 ],
                 -1,
                 2
               )
-            ).to.eql([['ITEM_3'], [0]])
+            ).to.eql([['ITEM_3'], [null]])
           })
         })
       })
@@ -1009,20 +1009,20 @@ describe('Lookup Reference', () => {
           ])
         })
 
-        it('empty cell from input array will be replaced by 0s', () => {
+        it('empty cells stay empty', () => {
           expect(
             lookup.EXPAND(
               [
-                ['ITEM_1', undefined, 'ITEM_3'],
-                [null, 'ITEM_5', undefined]
+                ['ITEM_1', null, 'ITEM_3'],
+                [null, 'ITEM_5', null]
               ],
               3,
               4,
               'PAD_WITH_VALUE'
             )
           ).to.eql([
-            ['ITEM_1', 0, 'ITEM_3', 'PAD_WITH_VALUE'],
-            [0, 'ITEM_5', 0, 'PAD_WITH_VALUE'],
+            ['ITEM_1', null, 'ITEM_3', 'PAD_WITH_VALUE'],
+            [null, 'ITEM_5', null, 'PAD_WITH_VALUE'],
             ['PAD_WITH_VALUE', 'PAD_WITH_VALUE', 'PAD_WITH_VALUE', 'PAD_WITH_VALUE']
           ])
         })
@@ -1095,11 +1095,11 @@ describe('Lookup Reference', () => {
       expect(lookup.MATCH(1, [[0], [1], [2], [3], [4]])).to.equal(2)
       expect(lookup.MATCH(4, [0, 1, 2, 3, 4, 100, 7], 1)).to.equal(5)
       expect(lookup.MATCH(4, [0, 1, 2, 3, 4, 100, 7], 0)).to.equal(5)
-      expect(lookup.MATCH(4, [0, 1, 2, 3, 4, 100, 7], -1)).to.equal(5)
+      expect(lookup.MATCH(4, [100, 7, 4, 3, 2, 1, 0], -1)).to.equal(3)
       expect(lookup.MATCH(5, [0, 1, 2, 3, 4, 100, 7], 1)).to.equal(5)
       expect(lookup.MATCH(5, [0, 1, 2, 3, 4, 100, 7], 0)).to.equal(error.na)
-      expect(lookup.MATCH(5, [0, 1, 2, 3, 4, 100, 7], -1)).to.equal(7)
-      expect(lookup.MATCH(4, [0, 1, 2, 3, 4, 100, 7], 2)).to.equal(error.na)
+      expect(lookup.MATCH(5, [100, 7, 4, 3, 2, 1, 0], -1)).to.equal(2)
+      expect(lookup.MATCH(4, [0, 1, 2, 3, 4, 100, 7], 2)).to.equal(5)
       expect(lookup.MATCH(4, [0, 1, 2, 3, 4, 100, 7], -2)).to.equal(error.na)
       expect(lookup.MATCH('j*b', ['jima', 'jimb', 'jimc', 'bernie'], 0)).to.equal(2)
       expect(lookup.MATCH('j?b', ['jima', 'jimb', 'jimc', 'bernie'], 0)).to.equal(error.na)
@@ -1107,7 +1107,7 @@ describe('Lookup Reference', () => {
       expect(lookup.MATCH('j???b', ['jima', 'jimb', 'jimc', 'bernie'], 0)).to.equal(error.na)
       expect(lookup.MATCH('j???', ['jima', 'jimb', 'jimc', 'bernie'], 0)).to.equal(1)
       expect(lookup.MATCH('jimc', ['jima', 'jimb', 'jimc', 'bernie'], 0)).to.equal(3)
-      expect(lookup.MATCH('jimc', ['jima', 'jimb', 'jimd', 'bernie'], -1)).to.equal(3)
+      expect(lookup.MATCH('jimc', ['jimd', 'jimb', 'jima', 'bernie'], -1)).to.equal(1)
       expect(lookup.MATCH('jimc', ['jima', 'jimb', 'jimd', 'bernie'], 1)).to.equal(2)
       expect(lookup.MATCH('ji**', ['jima', 'jimb', 'jimc', 'bernie'], 0)).to.equal(1)
       expect(lookup.MATCH('*mc', ['jima', 'jimb', 'jimc', 'bernie'], 0)).to.equal(3)
@@ -2096,7 +2096,7 @@ describe('Lookup Reference', () => {
       expect(lookup.SORT([[1, 2, 3]], 3, 1)).to.eql([[1, 2, 3]])
     })
 
-    it('should sort array containing empty cells', () => {
+    it('should sort array containing empty texts', () => {
       expect(
         lookup.SORT(
           [
@@ -2108,9 +2108,9 @@ describe('Lookup Reference', () => {
           -1
         )
       ).to.eql([
-        ['d', 0, 'f'],
+        ['d', '', 'f'],
         ['a', 'b', 'c'],
-        [0, 0, 0]
+        ['', '', '']
       ])
       expect(
         lookup.SORT(
@@ -2125,28 +2125,28 @@ describe('Lookup Reference', () => {
         )
       ).to.eql([
         ['a', 'b', 'c'],
-        ['d', 0, 'f'],
-        [0, 0, 0]
+        ['d', '', 'f'],
+        ['', '', '']
       ])
-      expect(lookup.SORT([[''], ['a'], ['b'], [1]], 1, -1, false)).to.eql([['b'], ['a'], [1], [0]])
+      expect(lookup.SORT([[''], ['a'], ['b'], [1]], 1, -1, false)).to.eql([['b'], ['a'], [''], [1]])
       expect(lookup.SORT([[1, 2, 3], [], [4, 5, 6]])).to.eql([
-        [0, 0, 0],
         [1, 2, 3],
-        [4, 5, 6]
+        [4, 5, 6],
+        [null, null, null]
       ])
       expect(lookup.SORT([[1, 2, 3], [], [4, 5, 6]], 1, 1, true)).to.eql([
         [1, 2, 3],
-        [0, 0, 0],
+        [null, null, null],
         [4, 5, 6]
       ])
       expect(lookup.SORT([[1, 2, 3], [], [4, 5, 6]], 1, -1, true)).to.eql([
         [3, 2, 1],
-        [0, 0, 0],
+        [null, null, null],
         [6, 5, 4]
       ])
       expect(lookup.SORT([[1, 2, 3], ['a']], 1, 1, true)).to.eql([
         [1, 2, 3],
-        ['a', 0, 0]
+        ['a', null, null]
       ])
       expect(
         lookup.SORT(
@@ -2160,9 +2160,9 @@ describe('Lookup Reference', () => {
           false
         )
       ).to.eql([
-        [0, 0, 0],
-        [0, 0, 0],
-        [0, 0, 0]
+        ['', '', ''],
+        ['', '', ''],
+        ['', '', '']
       ])
       expect(
         lookup.SORT(
@@ -2176,9 +2176,9 @@ describe('Lookup Reference', () => {
           true
         )
       ).to.eql([
-        [0, 0, 0],
-        [0, 0, 0],
-        [0, 0, 0]
+        ['', '', ''],
+        ['', '', ''],
+        ['', '', '']
       ])
     })
 
@@ -2217,7 +2217,7 @@ describe('Lookup Reference', () => {
           1,
           'FALSEEE'
         )
-      ).to.eql(error.name)
+      ).to.eql(error.value)
     })
   })
 
@@ -2518,32 +2518,32 @@ describe('Lookup Reference', () => {
         })
 
         describe('Empty cells on array', () => {
-          it('should be replaced by 0s on take', () => {
+          it('stay empty on take', () => {
             expect(
               lookup.TAKE(
                 [
                   ['ITEM_1', 'ITEM_2', 'ITEM_3'],
-                  ['ITEM_4', undefined, 'ITEM_6'],
+                  ['ITEM_4', null, 'ITEM_6'],
                   [null, 'ITEM_8', 'ITEM_9']
                 ],
                 -2,
                 -2
               )
             ).to.eql([
-              [0, 'ITEM_6'],
+              [null, 'ITEM_6'],
               ['ITEM_8', 'ITEM_9']
             ])
             expect(
               lookup.TAKE(
                 [
                   [null, 'ITEM_2', 'ITEM_3'],
-                  ['ITEM_4', undefined, 'ITEM_6'],
+                  ['ITEM_4', null, 'ITEM_6'],
                   ['ITEM_7', 'ITEM_8', 'ITEM_9']
                 ],
                 2,
                 1
               )
-            ).to.eql([[0], ['ITEM_4']])
+            ).to.eql([[null], ['ITEM_4']])
           })
         })
       })
@@ -2632,10 +2632,13 @@ describe('Lookup Reference', () => {
   })
 
   it('UNIQUE', () => {
-    expect(lookup.UNIQUE(1, 2, 3, 4, 5, 6, 6, 3)).to.deep.equal([1, 2, 3, 4, 5, 6])
-    expect(lookup.UNIQUE('jima', 'jimb', 'jima', 'jimc')).to.deep.equal(['jima', 'jimb', 'jimc'])
-    expect(lookup.UNIQUE()).to.eql([])
-    expect(lookup.UNIQUE([])).to.eql([[]])
+    expect(lookup.UNIQUE([[1], [2], [2], [3], [1]])).to.deep.equal([[1], [2], [3]])
+    expect(lookup.UNIQUE([['jima'], ['jimb'], ['JIMA'], ['jimc']])).to.deep.equal([['jima'], ['jimb'], ['jimc']])
+    expect(lookup.UNIQUE([[1, 2, 1]], true)).to.deep.equal([[1, 2]])
+    expect(lookup.UNIQUE([[1], [2], [2], [3], [1]], false, true)).to.deep.equal([[3]])
+    expect(lookup.UNIQUE([[1], [1]], false, true)).to.equal(error.calc)
+    expect(lookup.UNIQUE([[1], ['1'], [true], [null]])).to.have.length(4)
+    expect(lookup.UNIQUE()).to.equal(error.na)
   })
 
   it('VLOOKUP', () => {
@@ -2855,8 +2858,8 @@ describe('Lookup Reference', () => {
       lookup.VLOOKUP(
         'john',
         [
-          ['john', 4],
-          ['jam', 2]
+          ['jam', 2],
+          ['john', 4]
         ],
         2
       )
@@ -2865,8 +2868,8 @@ describe('Lookup Reference', () => {
       lookup.VLOOKUP(
         'JOHN',
         [
-          ['john', 4],
-          ['jam', 2]
+          ['jam', 2],
+          ['john', 4]
         ],
         2
       )
@@ -2875,8 +2878,8 @@ describe('Lookup Reference', () => {
       lookup.VLOOKUP(
         'ji',
         [
-          ['jim', 2],
-          ['jam', 4]
+          ['jam', 4],
+          ['jim', 2]
         ],
         3,
         true
@@ -2886,8 +2889,8 @@ describe('Lookup Reference', () => {
       lookup.VLOOKUP(
         'JI',
         [
-          ['jim', 2],
-          ['jam', 4]
+          ['jam', 4],
+          ['jim', 2]
         ],
         3,
         true
@@ -3168,10 +3171,12 @@ describe('Lookup Reference', () => {
     })
 
     it('with a resultArray', () => {
-      expect(lookup.LOOKUP('Jack', ['Jim', 'Jack', 'Franck'], ['blue', 'yellow', 'red'])).to.equal('yellow')
-      expect(lookup.LOOKUP('Jack', [['Jim'], ['Jack'], ['Franck']], [['blue'], ['yellow'], ['red']])).to.equal('yellow')
-      expect(lookup.LOOKUP('Jamie', ['Jim', 'Jack', 'Franck'], ['blue', 'yellow', 'red'])).to.equal('red')
-      expect(lookup.LOOKUP('Jamie', [['Jim'], ['Jack'], ['Franck']], [['blue'], ['yellow'], ['red']])).to.equal('red')
+      expect(lookup.LOOKUP('Jack', ['Franck', 'Jack', 'Jim'], ['red', 'yellow', 'blue'])).to.equal('yellow')
+      expect(lookup.LOOKUP('Jack', [['Franck'], ['Jack'], ['Jim']], [['red'], ['yellow'], ['blue']])).to.equal('yellow')
+      expect(lookup.LOOKUP('Jamie', ['Franck', 'Jack', 'Jim'], ['red', 'yellow', 'blue'])).to.equal('yellow')
+      expect(lookup.LOOKUP('Jamie', [['Franck'], ['Jack'], ['Jim']], [['red'], ['yellow'], ['blue']])).to.equal(
+        'yellow'
+      )
       expect(lookup.LOOKUP(0.23, [[0.1], [0.2], [0.3], [0.4]], [['A'], ['B'], ['C'], ['D']])).to.equal('B')
       expect(lookup.LOOKUP(0, [[0.1, 0.2, 0.3, 0.4]], [['A', 'B', 'C', 'D']])).to.equal(error.na)
       expect(lookup.LOOKUP(0.21, [[0.1, 0.2, 0.3, 0.2]], [['A', 'B', 'C', 'D']])).to.equal('B')
@@ -3282,7 +3287,7 @@ describe('Lookup Reference', () => {
           ])
         })
 
-        it('empty cells are replaced by 0s', () => {
+        it('empty cells stay empty', () => {
           expect(
             lookup.HSTACK(
               [
@@ -3291,21 +3296,21 @@ describe('Lookup Reference', () => {
                 [5, 6]
               ],
               [
-                [undefined, 'ITEM_1'],
+                [null, 'ITEM_1'],
                 ['ITEM_2', null],
                 ['ITEM_3', null]
               ],
               [
                 ['A', 'B'],
-                [undefined, 'D'],
+                [null, 'D'],
                 ['E', 'F']
               ],
               [['X'], ['Y'], ['Z']]
             )
           ).to.eql([
-            [1, 2, 0, 'ITEM_1', 'A', 'B', 'X'],
-            [3, 0, 'ITEM_2', 0, 0, 'D', 'Y'],
-            [5, 6, 'ITEM_3', 0, 'E', 'F', 'Z']
+            [1, 2, null, 'ITEM_1', 'A', 'B', 'X'],
+            [3, null, 'ITEM_2', null, null, 'D', 'Y'],
+            [5, 6, 'ITEM_3', null, 'E', 'F', 'Z']
           ])
         })
       })
@@ -3393,7 +3398,7 @@ describe('Lookup Reference', () => {
           ])
         })
 
-        it('empty cells are replaced by 0s', () => {
+        it('empty cells stay empty', () => {
           expect(
             lookup.VSTACK(
               [
@@ -3402,23 +3407,23 @@ describe('Lookup Reference', () => {
                 [5, 6]
               ],
               [
-                [undefined, 'ITEM_1'],
+                [null, 'ITEM_1'],
                 ['ITEM_2', null]
               ],
               [
                 ['A', 'B'],
-                [undefined, 'D']
+                [null, 'D']
               ],
               [['X', 'Y']]
             )
           ).to.eql([
             [1, 2],
-            [3, 0],
+            [3, null],
             [5, 6],
-            [0, 'ITEM_1'],
-            ['ITEM_2', 0],
+            [null, 'ITEM_1'],
+            ['ITEM_2', null],
             ['A', 'B'],
-            [0, 'D'],
+            [null, 'D'],
             ['X', 'Y']
           ])
         })
@@ -3450,5 +3455,147 @@ describe('Lookup Reference', () => {
         })
       })
     })
+  })
+
+  describe('XLOOKUP', () => {
+    const codes = [['a'], ['b'], ['c'], ['b']]
+    const values = [
+      [1, 10],
+      [2, 20],
+      [3, 30],
+      [4, 40]
+    ]
+
+    it('returns the row or column of the first or last match', () => {
+      expect(lookup.XLOOKUP('B', codes, values)).to.eql([[2, 20]])
+      expect(lookup.XLOOKUP('b', codes, values, undefined, 0, -1)).to.eql([[4, 40]])
+      expect(lookup.XLOOKUP('b', [['a', 'b']], [[1, 2]])).to.equal(2)
+      expect(lookup.XLOOKUP('x', codes, values)).to.equal(error.na)
+      expect(lookup.XLOOKUP('x', codes, values, 'none')).to.equal('none')
+      expect(lookup.XLOOKUP('a', codes, [[1], [2]])).to.equal(error.value)
+      expect(lookup.XLOOKUP('a', codes)).to.equal(error.na)
+      expect(lookup.XLOOKUP([['c'], ['x']], codes, values)).to.eql([[3], [error.na]])
+    })
+
+    it('knows the match and search modes', () => {
+      const scale = [[10], [30], [20]]
+      expect(lookup.XLOOKUP(25, scale, scale, undefined, -1)).to.equal(20)
+      expect(lookup.XLOOKUP(25, scale, scale, undefined, 1)).to.equal(30)
+      expect(lookup.XMATCH('*c', codes, 2)).to.equal(3)
+      expect(lookup.XMATCH('[bc]', codes, 3)).to.equal(2)
+      expect(lookup.XMATCH('[', codes, 3)).to.equal(error.value)
+      expect(lookup.XMATCH(3, [[1, 2, 3, 5]], 0, 2)).to.equal(3)
+      expect(lookup.XMATCH(4, [[1, 2, 3, 5]], 1, 2)).to.equal(4)
+      expect(lookup.XMATCH(4, [[5, 3, 1]], -1, -2)).to.equal(2)
+      expect(lookup.XMATCH(3, [[1, 2, 3]], 5)).to.equal(error.value)
+      expect(lookup.XMATCH(3, [[1, 2, 3]], 2, 2)).to.equal(error.value)
+    })
+
+    it('looks up a whole column at once', () => {
+      const cells = Array.from({ length: 50000 }, (_, i) => [i % 2 ? 'k' + i : i])
+      const wanted = cells.slice().reverse()
+      const started = Date.now()
+      expect(lookup.XMATCH(wanted, cells)[0]).to.eql([50000])
+      expect(lookup.VLOOKUP(wanted, cells, 1, false)[1]).to.eql([49998])
+      expect(lookup.XMATCH([...wanted, ['missing']], cells).at(-1)).to.eql([error.na])
+      expect(Date.now() - started).to.be.below(5000)
+    })
+  })
+
+  it('HLOOKUP and VLOOKUP report a missing value before a column that does not exist', () => {
+    expect(lookup.HLOOKUP(2, null, 2)).to.equal(error.na)
+    expect(lookup.VLOOKUP(1, [[1, 2]], 3, false)).to.equal(error.ref)
+    expect(lookup.VLOOKUP(1, [[1, 2]], 0, false)).to.equal(error.value)
+    expect(lookup.VLOOKUP(1, [[1, 2]], 2, '5')).to.equal(error.value)
+  })
+
+  it('INDEX returns whole rows and columns and takes arrays of positions', () => {
+    const cells = [
+      [1, 2],
+      [3, 4]
+    ]
+    expect(lookup.INDEX(cells, 2, 0)).to.eql([[3, 4]])
+    expect(lookup.INDEX(cells, 0, 2)).to.eql([[2], [4]])
+    expect(lookup.INDEX(cells, [[1], [2]], 1)).to.eql([[1], [3]])
+    expect(lookup.INDEX(cells, 1, 1, 2)).to.equal(error.ref)
+    expect(lookup.INDEX([[null]], 1, 1)).to.equal(0)
+  })
+
+  it('FILTER', () => {
+    const cells = [[1], [2], [null]]
+    expect(lookup.FILTER(cells, [[true], [0], [1]])).to.eql([[1], [null]])
+    expect(lookup.FILTER([[1, 2, 3]], [[false, true, true]])).to.eql([[2, 3]])
+    expect(lookup.FILTER(cells, [[false], [false], [false]])).to.equal(error.calc)
+    expect(lookup.FILTER(cells, [[false], [false], [false]], 'none')).to.equal('none')
+    expect(lookup.FILTER(cells, [[true], ['x'], [true]])).to.equal(error.value)
+    expect(lookup.FILTER(cells, [[true], [error.div0], [true]])).to.equal(error.div0)
+    expect(lookup.FILTER(cells, [[true], [true]])).to.equal(error.value)
+  })
+
+  it('SORT and SORTBY take several keys and keep empty cells last', () => {
+    const cells = [
+      ['b', 2],
+      ['a', 1],
+      [null, 0],
+      ['b', 1]
+    ]
+    expect(lookup.SORT(cells, [[1, 2]], [[-1, 1]])).to.eql([
+      ['b', 1],
+      ['b', 2],
+      ['a', 1],
+      [null, 0]
+    ])
+    expect(lookup.SORTBY([[1], [2], [3]], [[3], [1], [2]])).to.eql([[2], [3], [1]])
+    expect(lookup.SORTBY([[1], [2], [3]], [[3], [1], [2]], -1)).to.eql([[1], [3], [2]])
+    expect(lookup.SORTBY([[1], [2], [3]], [[3], [1]])).to.equal(error.value)
+  })
+
+  it('SEQUENCE and RANDARRAY', () => {
+    expect(lookup.SEQUENCE(2, 3, 10, -2)).to.eql([
+      [10, 8, 6],
+      [4, 2, 0]
+    ])
+    expect(lookup.SEQUENCE(0)).to.equal(error.calc)
+    expect(lookup.SEQUENCE(-1)).to.equal(error.value)
+    expect(lookup.SEQUENCE(1048576, 16384)).to.equal(error.num)
+    const dice = lookup.RANDARRAY(20, 5, 1, 6, true)
+    expect(dice).to.have.length(20)
+    expect(dice.flat().every((value) => Number.isInteger(value) && value >= 1 && value <= 6)).to.equal(true)
+    expect(lookup.RANDARRAY(1, 1, 2, 1)).to.equal(error.value)
+  })
+
+  it('TOCOL, TOROW, WRAPROWS and WRAPCOLS', () => {
+    const cells = [
+      [1, null],
+      [error.na, 4]
+    ]
+    expect(lookup.TOCOL(cells, 3)).to.eql([[1], [4]])
+    expect(lookup.TOROW(cells, 1, true)).to.eql([[1, error.na, 4]])
+    expect(lookup.TOCOL([[null]], 1)).to.equal(error.calc)
+    expect(lookup.WRAPROWS([[1, 2, 3]], 2)).to.eql([
+      [1, 2],
+      [3, error.na]
+    ])
+    expect(lookup.WRAPCOLS([[1, 2, 3]], 2, '')).to.eql([
+      [1, 3],
+      [2, '']
+    ])
+    expect(lookup.WRAPROWS([[1, 2, 3]], 1000000000)).to.eql([[1, 2, 3]])
+    expect(lookup.WRAPROWS([[1, 2, 3]], 2147483648)).to.equal(error.num)
+    expect(lookup.WRAPROWS(cells, 2)).to.equal(error.value)
+  })
+
+  it('TRIMRANGE', () => {
+    const cells = [
+      [null, null, null],
+      [null, 5, null],
+      [null, null, null]
+    ]
+    expect(lookup.TRIMRANGE(cells)).to.eql([[5]])
+    expect(lookup.TRIMRANGE(cells, 1, 0)).to.eql([
+      [null, 5, null],
+      [null, null, null]
+    ])
+    expect(lookup.TRIMRANGE([[null]])).to.equal(error.ref)
   })
 })

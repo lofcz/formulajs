@@ -1,6 +1,280 @@
 import * as error from './utils/error.js'
 import * as utils from './utils/common.js'
-import { ROUND } from './math-trig.js'
+import { parseNumericText, parseValueText, toLogical, toNumber, toText } from './utils/convert.js'
+import { RegexError, compilePattern } from './utils/regex.js'
+import { createWildcardMatcher } from './utils/wildcard.js'
+
+// A longer text is #VALUE! in Excel
+const MAX_TEXT_LENGTH = 32767
+const MAX_CELLS = 10000000
+const MAX_INTEGER = 2147483647
+
+function checkLength(text) {
+  return text.length > MAX_TEXT_LENGTH ? error.value : text
+}
+
+function toTexts(values) {
+  return [values].flat(Infinity).map(toText)
+}
+
+// An argument that must be 0 or 1, as a logical value; empty is 0
+function toOption(value) {
+  const number = toNumber(value)
+
+  if (number instanceof Error) {
+    return number
+  }
+
+  const option = Math.trunc(number)
+
+  return option === 0 || option === 1 ? option === 1 : error.value
+}
+
+// Excel counts a character outside the basic plane, an emoji for instance, as one
+const SURROGATE_PAIR = /[\ud800-\udbff][\udc00-\udfff]/
+
+function countCharacters(text) {
+  return SURROGATE_PAIR.test(text) ? Array.from(text).length : text.length
+}
+
+// Index in the text behind its first `count` characters
+function indexAfter(text, count) {
+  if (count <= 0) {
+    return 0
+  }
+
+  if (count >= text.length || !SURROGATE_PAIR.test(text)) {
+    return Math.min(count, text.length)
+  }
+
+  let index = 0
+
+  for (let i = 0; i < count && index < text.length; i++) {
+    index += text.codePointAt(index) > 0xffff ? 2 : 1
+  }
+
+  return index
+}
+
+// Shared implementation of FIND and SEARCH; `locate` returns the index of the first match from an index on, or -1
+function findText(find_text, within_text, start_num, locate) {
+  const wanted = toText(find_text)
+  const text = toText(within_text)
+  const start = start_num === undefined ? 1 : toNumber(start_num)
+  const someError = utils.anyError(wanted, text, start)
+
+  if (someError) {
+    return someError
+  }
+
+  const first = Math.trunc(start)
+
+  if (first < 1 || first > countCharacters(text) + 1) {
+    return error.value
+  }
+
+  const index = locate(text, wanted, indexAfter(text, first - 1))
+
+  return index < 0 ? error.value : countCharacters(text.slice(0, index)) + 1
+}
+
+/**
+ * Decimal digits of a non-negative number, its 15 significant ones rounded half up at `decimals` places, or to tens,
+ * hundreds, ... when negative.
+ */
+function decimalText(number, decimals) {
+  const [mantissa, exponent] = number.toExponential(14).split('e')
+  const digits = mantissa.replace('.', '')
+  const kept = Number(exponent) + 1 + decimals
+  let scaled = '0'
+
+  if (kept >= digits.length) {
+    scaled = digits.padEnd(kept, '0')
+  } else if (kept >= 0) {
+    scaled = String(Number(digits.slice(0, kept)) + (digits[kept] >= '5' ? 1 : 0))
+  }
+
+  if (/^0*$/.test(scaled)) {
+    scaled = '0'
+  }
+
+  if (decimals <= 0) {
+    return scaled === '0' ? scaled : scaled + '0'.repeat(-decimals)
+  }
+
+  const padded = scaled.padStart(decimals + 1, '0')
+
+  return padded.slice(0, -decimals) + '.' + padded.slice(-decimals)
+}
+
+function elementToText(value, isStrict) {
+  if (value instanceof Error) {
+    return value.message
+  }
+
+  return isStrict && typeof value === 'string' ? '"' + value.replace(/"/g, '""') + '"' : toText(value)
+}
+
+const THAI_DIGITS = ['ศูนย์', 'หนึ่ง', 'สอง', 'สาม', 'สี่', 'ห้า', 'หก', 'เจ็ด', 'แปด', 'เก้า']
+const THAI_PLACES = ['', 'สิบ', 'ร้อย', 'พัน', 'หมื่น', 'แสน']
+
+// Words for the digits of a number below a million; `follows` tells whether millions come before it
+function thaiGroup(digits, follows) {
+  return Array.from(digits, (char, i) => {
+    const digit = Number(char)
+    const place = digits.length - 1 - i
+
+    if (digit === 0) {
+      return ''
+    }
+
+    if (place === 0 && digit === 1 && (digits.length > 1 || follows)) {
+      return 'เอ็ด'
+    }
+
+    if (place === 1 && digit <= 2) {
+      return digit === 1 ? 'สิบ' : 'ยี่สิบ'
+    }
+
+    return THAI_DIGITS[digit] + THAI_PLACES[place]
+  }).join('')
+}
+
+function thaiNumber(digits) {
+  if (digits === '0') {
+    return THAI_DIGITS[0]
+  }
+
+  const groups = []
+
+  for (let end = digits.length; end > 0; end -= 6) {
+    groups.unshift(digits.slice(Math.max(0, end - 6), end).replace(/^0+/, ''))
+  }
+
+  return groups.map((group, i) => thaiGroup(group, i > 0)).join('ล้าน')
+}
+
+const HALF_KANA = '｡｢｣､･ｦｧｨｩｪｫｬｭｮｯｰｱｲｳｴｵｶｷｸｹｺｻｼｽｾｿﾀﾁﾂﾃﾄﾅﾆﾇﾈﾉﾊﾋﾌﾍﾎﾏﾐﾑﾒﾓﾔﾕﾖﾗﾘﾙﾚﾛﾜﾝﾞﾟ'
+const FULL_KANA =
+  '。「」、・ヲァィゥェォャュョッーアイウエオカキクケコサシスセソタチツテトナニヌネノハヒフヘホマミムメモヤユヨラリルレロワン゛゜'
+const VOICED_BASE = 'カキクケコサシスセソタチツテトハヒフヘホウ'
+const VOICED = 'ガギグゲゴザジズゼゾダヂヅデドバビブベボヴ'
+const SEMI_VOICED_BASE = 'ハヒフヘホ'
+const SEMI_VOICED = 'パピプペポ'
+
+function toHalfWidth(text) {
+  const halfKana = (char) => HALF_KANA[FULL_KANA.indexOf(char)]
+
+  return Array.from(text, (char) => {
+    if (char >= '！' && char <= '～') {
+      return String.fromCharCode(char.charCodeAt(0) - 0xfee0)
+    }
+
+    if (char === '\u3000') {
+      return ' '
+    }
+
+    if (VOICED.includes(char)) {
+      return halfKana(VOICED_BASE[VOICED.indexOf(char)]) + 'ﾞ'
+    }
+
+    if (SEMI_VOICED.includes(char)) {
+      return halfKana(SEMI_VOICED_BASE[SEMI_VOICED.indexOf(char)]) + 'ﾟ'
+    }
+
+    return FULL_KANA.includes(char) ? halfKana(char) : char
+  }).join('')
+}
+
+function toFullWidth(text) {
+  const fullKana = (char) => FULL_KANA[HALF_KANA.indexOf(char)]
+
+  return text.replace(/[ -~]|([｡-ﾟ])([ﾞﾟ]?)/g, (match, kana, mark) => {
+    if (!kana) {
+      return match === ' ' ? '\u3000' : String.fromCharCode(match.charCodeAt(0) + 0xfee0)
+    }
+
+    const full = fullKana(kana)
+    const [bases, marked] = mark === 'ﾞ' ? [VOICED_BASE, VOICED] : [SEMI_VOICED_BASE, SEMI_VOICED]
+
+    if (mark && bases.includes(full)) {
+      return marked[bases.indexOf(full)]
+    }
+
+    return full + (mark && fullKana(mark))
+  })
+}
+
+/**
+ * Returns the text of an array or range.
+ *
+ * Category: Text
+ *
+ * @param {*} array The array to return as text.
+ * @param {*} [format] Optional. 0 (default) for a concise text, 1 for a strict one with braces, separators and quoted texts.
+ * @returns
+ */
+export function ARRAYTOTEXT(array, format) {
+  if (arguments.length < 1) {
+    return error.value
+  }
+
+  const isStrict = toOption(format)
+
+  if (isStrict instanceof Error) {
+    return isStrict
+  }
+
+  const rows = Array.isArray(array) ? array.map((row) => [row].flat()) : [[array]]
+  const texts = rows.map((row) => row.map((value) => elementToText(value, isStrict)))
+
+  return checkLength(isStrict ? '{' + texts.map((row) => row.join(',')).join(';') + '}' : texts.flat().join(', '))
+}
+
+/**
+ * Changes full-width letters and katakana within a text to half-width ones.
+ *
+ * Category: Text
+ *
+ * @param {*} text The text to change.
+ * @returns
+ */
+export function ASC(text) {
+  if (text === undefined) {
+    return error.value
+  }
+
+  text = toText(text)
+
+  return text instanceof Error ? text : toHalfWidth(text)
+}
+
+/**
+ * Converts a number to Thai text and adds the suffix "Baht".
+ *
+ * Category: Text
+ *
+ * @param {*} number The number to convert.
+ * @returns
+ */
+export function BAHTTEXT(number) {
+  if (number === undefined) {
+    return error.value
+  }
+
+  number = toNumber(number)
+
+  if (number instanceof Error) {
+    return number
+  }
+
+  const [baht, satang] = decimalText(Math.abs(number), 2).split('.')
+  const isWhole = satang === '00'
+  const bahtText = baht !== '0' || isWhole ? thaiNumber(baht) + 'บาท' : ''
+  const satangText = isWhole ? 'ถ้วน' : thaiNumber(String(Number(satang))) + 'สตางค์'
+
+  return (number < 0 ? 'ลบ' : '') + bahtText + satangText
+}
 
 /**
  * Returns the character specified by the code number.
@@ -33,14 +307,10 @@ export function CHAR(number) {
  * @returns
  */
 export function CLEAN(text) {
-  if (utils.anyIsError(text)) {
-    return text
-  }
+  text = toText(text)
 
-  text = text || ''
-  const re = /[\0-\x1F]/g
-
-  return text.replace(re, '')
+  // eslint-disable-next-line no-control-regex
+  return text instanceof Error ? text : text.replace(/[\0-\x1F]/g, '')
 }
 
 /**
@@ -73,30 +343,31 @@ export function CODE(text) {
  *
  * @returns
  */
-export function CONCATENATE() {
-  const args = utils.flatten(arguments)
-  const someError = utils.anyError.apply(undefined, args)
+export function CONCATENATE(...args) {
+  const texts = toTexts(args)
 
-  if (someError) {
-    return someError
-  }
-
-  let trueFound = 0
-
-  while ((trueFound = args.indexOf(true)) > -1) {
-    args[trueFound] = 'TRUE'
-  }
-
-  let falseFound = 0
-
-  while ((falseFound = args.indexOf(false)) > -1) {
-    args[falseFound] = 'FALSE'
-  }
-
-  return args.join('')
+  return texts.find((text) => text instanceof Error) || checkLength(texts.join(''))
 }
 
 export const CONCAT = CONCATENATE
+
+/**
+ * Changes half-width letters and katakana within a text to full-width ones.
+ *
+ * Category: Text
+ *
+ * @param {*} text The text to change.
+ * @returns
+ */
+export function DBCS(text) {
+  if (text === undefined) {
+    return error.value
+  }
+
+  text = toText(text)
+
+  return text instanceof Error ? text : toFullWidth(text)
+}
 
 /**
  * Converts a number to text, using the $ (dollar) currency format.
@@ -108,27 +379,29 @@ export const CONCAT = CONCATENATE
  * @returns
  */
 export function DOLLAR(number, decimals = 2) {
-  number = utils.parseNumber(number)
-  if (isNaN(number)) {
+  if (number === undefined) {
     return error.value
   }
 
-  number = ROUND(number, decimals)
+  number = toNumber(number)
+  decimals = toNumber(decimals)
 
-  const options = {
-    style: 'currency',
-    currency: 'USD',
-    minimumFractionDigits: decimals >= 0 ? decimals : 0,
-    maximumFractionDigits: decimals >= 0 ? decimals : 0
+  const someError = utils.anyError(number, decimals)
+
+  if (someError) {
+    return someError
   }
 
-  const formattedNumber = number.toLocaleString('en-US', options)
+  decimals = Math.trunc(decimals)
 
-  if (number < 0) {
-    return '$(' + formattedNumber.slice(2) + ')'
+  if (decimals > 127) {
+    return error.value
   }
 
-  return formattedNumber
+  const digits = decimalText(Math.abs(number), decimals)
+  const amount = '$' + digits.replace(/^\d+/, (whole) => whole.replace(/\B(?=(\d{3})+(?!\d))/g, ','))
+
+  return number < 0 && /[1-9]/.test(digits) ? '(' + amount + ')' : amount
 }
 
 /**
@@ -145,16 +418,10 @@ export function EXACT(text1, text2) {
     return error.na
   }
 
-  const someError = utils.anyError(text1, text2)
+  text1 = toText(text1)
+  text2 = toText(text2)
 
-  if (someError) {
-    return someError
-  }
-
-  text1 = utils.parseString(text1)
-  text2 = utils.parseString(text2)
-
-  return text1 === text2
+  return utils.anyError(text1, text2) || text1 === text2
 }
 
 /**
@@ -172,16 +439,7 @@ export function FIND(find_text, within_text, start_num) {
     return error.na
   }
 
-  find_text = utils.parseString(find_text)
-  within_text = utils.parseString(within_text)
-  start_num = start_num === undefined ? 0 : start_num
-  const found_index = within_text.indexOf(find_text, start_num - 1)
-
-  if (found_index === -1) {
-    return error.value
-  }
-
-  return found_index + 1
+  return findText(find_text, within_text, start_num, (text, wanted, from) => text.indexOf(wanted, from))
 }
 
 /**
@@ -233,21 +491,16 @@ export function FIXED(number, decimals = 2, no_commas = false) {
  * @returns
  */
 export function LEFT(text, num_chars) {
-  const someError = utils.anyError(text, num_chars)
+  text = toText(text)
+
+  const count = arguments.length > 1 ? toNumber(num_chars) : 1
+  const someError = utils.anyError(text, count)
 
   if (someError) {
     return someError
   }
 
-  text = utils.parseString(text)
-  num_chars = num_chars === undefined ? 1 : num_chars
-  num_chars = utils.parseNumber(num_chars)
-
-  if (num_chars instanceof Error || typeof text !== 'string') {
-    return error.value
-  }
-
-  return text.substring(0, num_chars)
+  return Math.trunc(count) < 0 ? error.value : text.slice(0, indexAfter(text, Math.trunc(count)))
 }
 
 /**
@@ -263,17 +516,9 @@ export function LEN(text) {
     return error.error
   }
 
-  if (text instanceof Error) {
-    return text
-  }
+  text = toText(text)
 
-  if (Array.isArray(text)) {
-    return error.value
-  }
-
-  const textAsString = utils.parseString(text)
-
-  return textAsString.length
+  return text instanceof Error ? text : countCharacters(text)
 }
 
 /**
@@ -289,13 +534,9 @@ export function LOWER(text) {
     return error.value
   }
 
-  text = utils.parseString(text)
+  text = toText(text)
 
-  if (utils.anyIsError(text)) {
-    return text
-  }
-
-  return text.toLowerCase()
+  return text instanceof Error ? text : text.toLowerCase()
 }
 
 /**
@@ -309,31 +550,30 @@ export function LOWER(text) {
  * @returns
  */
 export function MID(text, start_num, num_chars) {
-  if (utils.anyIsError(text, start_num, num_chars)) {
-    return utils.anyError(text, start_num, num_chars)
+  if (arguments.length < 3) {
+    return error.value
   }
 
-  const numArgs = [start_num, num_chars].map((num) => utils.parseNumber(num))
-  const validNumArgs = numArgs.every((numArg) => {
-    return !(numArg instanceof Error) && numArg > 0
-  })
-  if (!validNumArgs) return error.value
+  text = toText(text)
+  start_num = toNumber(start_num)
+  num_chars = toNumber(num_chars)
 
-  if (!utils.isDefined(text)) {
-    text = ''
-  } else if (typeof text !== 'string') {
-    text = String(text)
+  const someError = utils.anyError(text, start_num, num_chars)
+
+  if (someError) {
+    return someError
   }
 
-  ;[start_num, num_chars] = numArgs
+  const start = Math.trunc(start_num)
+  const count = Math.trunc(num_chars)
 
-  const begin = start_num - 1
-  const end = begin + num_chars
+  if (start < 1 || count < 0 || start > MAX_INTEGER || count > MAX_INTEGER) {
+    return error.value
+  }
 
-  return text.substring(begin, end)
+  return text.slice(indexAfter(text, start - 1), indexAfter(text, start - 1 + count))
 }
 
-// TODO
 /**
  * Converts text to number in a locale-independent manner.
  *
@@ -345,20 +585,72 @@ export function MID(text, start_num, num_chars) {
  * @returns
  */
 export function NUMBERVALUE(text, decimal_separator, group_separator) {
-  text = utils.isDefined(text) ? text : ''
-
-  if (typeof text === 'number') {
+  if (typeof text === 'number' || text instanceof Error) {
     return text
   }
 
-  if (typeof text !== 'string') {
-    return error.na
+  if (!utils.isDefined(text)) {
+    return 0
   }
 
-  decimal_separator = typeof decimal_separator === 'undefined' ? '.' : decimal_separator
-  group_separator = typeof group_separator === 'undefined' ? ',' : group_separator
+  if (typeof text === 'boolean' || Array.isArray(text)) {
+    return error.value
+  }
 
-  return Number(text.replace(decimal_separator, '.').replace(group_separator, ''))
+  // the first character of a separator counts, an empty one is not allowed
+  const separators = [decimal_separator ?? '.', group_separator ?? ','].map(toText)
+  const someError = utils.anyError(...separators)
+
+  if (someError) {
+    return someError
+  }
+
+  if (separators.includes('')) {
+    return error.value
+  }
+
+  const decimal = separators[0][0]
+  const group = !utils.isDefined(group_separator) && decimal === ',' ? '.' : separators[1][0]
+
+  if (decimal === group) {
+    return error.value
+  }
+
+  const compact = toText(text).replace(/\s+/g, '')
+
+  if (compact === '') {
+    return 0
+  }
+
+  let end = compact.length
+
+  while (compact[end - 1] === '%') {
+    end--
+  }
+
+  const parts = compact.slice(0, end).split(decimal)
+
+  if (parts.length > 2 || (parts.length === 2 && parts[1].includes(group))) {
+    return error.value
+  }
+
+  parts[0] = parts[0].split(group).join('')
+
+  return parts.some((part) => /[.,]/.test(part))
+    ? error.value
+    : (parseNumericText(parts.join('.') + compact.slice(end)) ?? error.value)
+}
+
+/**
+ * Returns the phonetic (furigana) characters of a text. A plain value carries none, so the text itself is returned.
+ *
+ * Category: Text
+ *
+ * @param {*} text The text.
+ * @returns
+ */
+export function PHONETIC(text) {
+  return text === undefined ? error.value : toText(text)
 }
 
 /**
@@ -370,17 +662,191 @@ export function NUMBERVALUE(text, decimal_separator, group_separator) {
  * @returns
  */
 export function PROPER(text) {
-  if (utils.anyIsError(text)) {
+  text = toText(text)
+
+  if (text instanceof Error) {
     return text
   }
 
-  if (isNaN(text) && typeof text === 'number') {
+  return text.replace(/[\p{L}\p{M}]+/gu, (word) => {
+    const [first] = word
+
+    return first.toUpperCase() + word.slice(first.length).replace(/./gsu, (char) => char.toLowerCase())
+  })
+}
+
+// Shared implementation of the REGEX functions: an invalid pattern, or one that takes too many steps, is #VALUE!
+function searchPattern(pattern, case_sensitivity, search) {
+  const source = toText(pattern)
+  const ignoreCase = toOption(case_sensitivity)
+  const someError = utils.anyError(source, ignoreCase)
+
+  if (someError) {
+    return someError
+  }
+
+  try {
+    return search(compilePattern(source, ignoreCase))
+  } catch (exception) {
+    if (exception instanceof RegexError) {
+      return error.value
+    }
+
+    throw exception
+  }
+}
+
+// Expands $n, ${n}, ${name} and $$; undefined when a brace is not closed
+function expandReplacement(replacement, match) {
+  let isValid = true
+
+  const expanded = replacement.replace(/\$(?:(\$)|(\d\d?)|\{([^}]*)(\}?))/g, (_, dollar, digits, name, brace) => {
+    if (dollar) {
+      return '$'
+    }
+
+    if (digits) {
+      // two digits are one group number only when there is such a group
+      return digits.length === 1 || Number(digits) < match.length
+        ? (match[Number(digits)] ?? '')
+        : (match[Number(digits[0])] ?? '') + digits[1]
+    }
+
+    if (!brace) {
+      isValid = false
+    }
+
+    return match[/^\d+$/.test(name) ? Number(name) : match.names.get(name)] ?? ''
+  })
+
+  return isValid ? expanded : undefined
+}
+
+/**
+ * Extracts the parts of a text that match a regular expression.
+ *
+ * Category: Text
+ *
+ * @param {*} text The text to search in.
+ * @param {*} pattern The regular expression.
+ * @param {*} [return_mode] Optional. 0 (default) for the first match, 1 for all matches, 2 for the capturing groups of the first match.
+ * @param {*} [case_sensitivity] Optional. 0 (default) for a case-sensitive match, 1 for a case-insensitive one.
+ * @returns
+ */
+export function REGEXEXTRACT(text, pattern, return_mode, case_sensitivity) {
+  if (arguments.length < 2) {
     return error.value
   }
 
-  text = utils.parseString(text)
+  text = toText(text)
+  return_mode = toNumber(return_mode)
 
-  return text.replace(/\w\S*/g, (txt) => txt.charAt(0).toUpperCase() + txt.substr(1).toLowerCase())
+  const someError = utils.anyError(text, return_mode)
+
+  if (someError) {
+    return someError
+  }
+
+  const mode = Math.trunc(return_mode)
+
+  if (mode < 0 || mode > 2) {
+    return error.value
+  }
+
+  return searchPattern(pattern, case_sensitivity, (regex) => {
+    if (mode === 1) {
+      const matches = regex.matchAll(text)
+
+      return matches.length === 0 ? error.na : matches.map((match) => [match[0]])
+    }
+
+    const match = regex.exec(text)
+
+    if (!match) {
+      return error.na
+    }
+
+    if (mode === 0) {
+      return match[0]
+    }
+
+    return [match.length > 1 ? match.slice(1).map((group) => group ?? '') : [match[0]]]
+  })
+}
+
+/**
+ * Replaces the parts of a text that match a regular expression.
+ *
+ * Category: Text
+ *
+ * @param {*} text The text to replace in.
+ * @param {*} pattern The regular expression.
+ * @param {*} replacement The text to put in place of a match; $1 or ${1} stands for a capturing group, ${name} for a named one.
+ * @param {*} [occurrence] Optional. Which match to replace, counted from the end when negative. 0 (default) replaces all.
+ * @param {*} [case_sensitivity] Optional. 0 (default) for a case-sensitive match, 1 for a case-insensitive one.
+ * @returns
+ */
+export function REGEXREPLACE(text, pattern, replacement, occurrence, case_sensitivity) {
+  if (arguments.length < 3) {
+    return error.value
+  }
+
+  text = toText(text)
+  replacement = toText(replacement)
+  occurrence = toNumber(occurrence)
+
+  const someError = utils.anyError(text, replacement, occurrence)
+
+  if (someError) {
+    return someError
+  }
+
+  const instance = Math.trunc(occurrence)
+
+  return searchPattern(pattern, case_sensitivity, (regex) => {
+    const matches = regex.matchAll(text)
+    const chosen = instance === 0 ? matches : [matches.at(instance > 0 ? instance - 1 : instance)].filter(Boolean)
+
+    let result = ''
+    let last = 0
+
+    for (const match of chosen) {
+      const expanded = expandReplacement(replacement, match)
+
+      if (expanded === undefined) {
+        return error.value
+      }
+
+      result += text.slice(last, match.index) + expanded
+      last = match.index + match[0].length
+
+      if (result.length > MAX_TEXT_LENGTH) {
+        return error.value
+      }
+    }
+
+    return checkLength(result + text.slice(last))
+  })
+}
+
+/**
+ * Checks whether any part of a text matches a regular expression.
+ *
+ * Category: Text
+ *
+ * @param {*} text The text to search in.
+ * @param {*} pattern The regular expression.
+ * @param {*} [case_sensitivity] Optional. 0 (default) for a case-sensitive match, 1 for a case-insensitive one.
+ * @returns
+ */
+export function REGEXTEST(text, pattern, case_sensitivity) {
+  if (arguments.length < 2) {
+    return error.value
+  }
+
+  text = toText(text)
+
+  return text instanceof Error ? text : searchPattern(pattern, case_sensitivity, (regex) => regex.exec(text) !== null)
 }
 
 /**
@@ -415,20 +881,18 @@ export function REPLACE(old_text, num_chars, length, new_text) {
  * @returns
  */
 export function REPT(text, number_times) {
-  const someError = utils.anyError(text, number_times)
+  text = toText(text)
+
+  const times = toNumber(number_times)
+  const someError = utils.anyError(text, times)
 
   if (someError) {
     return someError
   }
 
-  text = utils.parseString(text)
-  number_times = utils.parseNumber(number_times)
+  const count = Math.trunc(times)
 
-  if (number_times instanceof Error) {
-    return number_times
-  }
-
-  return new Array(number_times + 1).join(text)
+  return count < 0 || text.length * count > MAX_TEXT_LENGTH ? error.value : text.repeat(count)
 }
 
 /**
@@ -441,21 +905,20 @@ export function REPT(text, number_times) {
  * @returns
  */
 export function RIGHT(text, num_chars) {
-  const someError = utils.anyError(text, num_chars)
+  text = toText(text)
+
+  const count = arguments.length > 1 ? toNumber(num_chars) : 1
+  const someError = utils.anyError(text, count)
 
   if (someError) {
     return someError
   }
 
-  text = utils.parseString(text)
-  num_chars = num_chars === undefined ? 1 : num_chars
-  num_chars = utils.parseNumber(num_chars)
-
-  if (num_chars instanceof Error) {
-    return num_chars
+  if (Math.trunc(count) < 0) {
+    return error.value
   }
 
-  return text.substring(text.length - num_chars)
+  return text.slice(indexAfter(text, countCharacters(text) - Math.trunc(count)))
 }
 
 /**
@@ -469,16 +932,13 @@ export function RIGHT(text, num_chars) {
  * @returns
  */
 export function SEARCH(find_text, within_text, start_num) {
-  let foundAt
-
-  if (typeof find_text !== 'string' || typeof within_text !== 'string') {
+  if (arguments.length < 2) {
     return error.value
   }
 
-  start_num = start_num === undefined ? 0 : start_num
-  foundAt = within_text.toLowerCase().indexOf(find_text.toLowerCase(), start_num - 1) + 1
-
-  return foundAt === 0 ? error.value : foundAt
+  return findText(find_text, within_text, start_num, (text, wanted, from) =>
+    createWildcardMatcher(wanted).search(text, from)
+  )
 }
 
 /**
@@ -497,31 +957,39 @@ export function SUBSTITUTE(text, old_text, new_text, instance_num) {
     return error.na
   }
 
-  if (!text || !old_text) {
-    return text
-  } else if (instance_num === undefined) {
-    return text.split(old_text).join(new_text)
-  } else {
-    instance_num = Math.floor(Number(instance_num))
+  text = toText(text)
+  old_text = toText(old_text)
+  new_text = toText(new_text)
 
-    if (Number.isNaN(instance_num) || instance_num <= 0) {
-      return error.value
-    }
+  const instance = instance_num === undefined ? undefined : toNumber(instance_num)
+  const someError = utils.anyError(text, old_text, new_text, instance)
 
-    let index = 0
-    let i = 0
+  if (someError) {
+    return someError
+  }
 
-    while (index > -1 && text.indexOf(old_text, index) > -1) {
-      index = text.indexOf(old_text, index + 1)
-      i++
+  if (instance < 1) {
+    return error.value
+  }
 
-      if (index > -1 && i === instance_num) {
-        return text.substring(0, index) + new_text + text.substring(index + old_text.length)
-      }
-    }
-
+  if (old_text === '') {
     return text
   }
+
+  if (instance === undefined) {
+    const parts = text.split(old_text)
+    const length = text.length + (parts.length - 1) * (new_text.length - old_text.length)
+
+    return length > MAX_TEXT_LENGTH ? error.value : parts.join(new_text)
+  }
+
+  let index = text.indexOf(old_text)
+
+  for (let i = 2; i <= instance && index >= 0; i++) {
+    index = text.indexOf(old_text, index + old_text.length)
+  }
+
+  return index < 0 ? text : checkLength(text.slice(0, index) + new_text + text.slice(index + old_text.length))
 }
 
 /**
@@ -600,28 +1068,6 @@ export function TEXT(value, format_text) {
 }
 
 /**
- * Converts a value to text the way Excel does when a text argument receives another type:
- * numbers in the "General" format (15 significant digits), booleans as TRUE/FALSE, empty as ''.
- */
-function valueToText(value) {
-  if (value === undefined || value === null) {
-    return ''
-  }
-
-  if (typeof value === 'boolean') {
-    return value ? 'TRUE' : 'FALSE'
-  }
-
-  if (typeof value === 'number' && isFinite(value)) {
-    const text = String(Number(value.toPrecision(15)))
-    // JS writes 1e+21 / 1e-7, Excel writes 1E+21 / 1E-07
-    return text.replace(/e([+-])(\d+)$/, (_, sign, exponent) => 'E' + sign + exponent.padStart(2, '0'))
-  }
-
-  return utils.parseString(value)
-}
-
-/**
  * Lowercases each character on its own (simple case mapping), so that the folded text keeps the
  * positions of the original one (e.g. 'İ' becomes 'i', not the two-character 'i̇').
  */
@@ -650,11 +1096,7 @@ function parseTextAroundNumber(value, defaultValue, round) {
     return error.value
   }
 
-  if (value === '') {
-    return error.value
-  }
-
-  const number = utils.parseNumber(value)
+  const number = toNumber(value)
 
   return number instanceof Error ? number : round(number)
 }
@@ -683,7 +1125,7 @@ function textAroundDelimiter(after, text, delimiter, instance_num, match_mode, m
     return error.value
   }
 
-  text = valueToText(text)
+  text = toText(text)
 
   const delimiterList = Array.isArray(delimiter) ? utils.flatten(delimiter) : [delimiter]
 
@@ -697,7 +1139,7 @@ function textAroundDelimiter(after, text, delimiter, instance_num, match_mode, m
     return delimiterError
   }
 
-  const delimiters = delimiterList.map(valueToText)
+  const delimiters = delimiterList.map(toText)
 
   const isInstanceOmitted = instance_num === undefined
   instance_num = parseTextAroundNumber(instance_num, 1, Math.floor)
@@ -737,16 +1179,17 @@ function textAroundDelimiter(after, text, delimiter, instance_num, match_mode, m
       return error.na
     }
 
-    return if_not_found instanceof Error ? if_not_found : valueToText(if_not_found)
+    return if_not_found instanceof Error ? if_not_found : toText(if_not_found)
   }
 
   if (shortestLength > text.length) {
     return notFound()
   }
 
-  const ignoreCase = match_mode === 1
-  const candidates = delimiters
-    .map((item) => ({ length: item.length, value: ignoreCase ? foldCase(item) : item }))
+  const fold = match_mode === 1 ? foldCase : (value) => value
+  const foldedText = fold(text)
+  const candidates = [...new Set(delimiters.map(fold))]
+    .filter((item) => foldedText.includes(item))
     .sort((a, b) => b.length - a.length)
 
   // length of the longest delimiter starting at `position`, or -1
@@ -756,17 +1199,9 @@ function textAroundDelimiter(after, text, delimiter, instance_num, match_mode, m
       return 0
     }
 
-    for (const candidate of candidates) {
-      if (position + candidate.length <= text.length) {
-        const slice = text.slice(position, position + candidate.length)
+    const candidate = candidates.find((item) => foldedText.startsWith(item, position))
 
-        if ((ignoreCase ? foldCase(slice) : slice) === candidate.value) {
-          return candidate.length
-        }
-      }
-    }
-
-    return -1
+    return candidate === undefined ? -1 : candidate.length
   }
 
   const forward = instance_num > 0
@@ -849,40 +1284,115 @@ export function TEXTBEFORE(text, delimiter, instance_num, match_mode, match_end,
  * @returns
  */
 export function TEXTJOIN(delimiter, ignore_empty, ...args) {
-  if (typeof ignore_empty !== 'boolean') {
-    ignore_empty = utils.parseBool(ignore_empty)
-  }
-
   if (arguments.length < 3) {
     return error.na
   }
 
-  delimiter = delimiter !== null && delimiter !== undefined ? delimiter : ''
+  const delimiters = toTexts(delimiter)
+  const ignoreEmpty = ignore_empty === undefined || toLogical(ignore_empty)
+  const texts = toTexts(args)
+  const someError = [...delimiters, ignoreEmpty, ...texts].find((value) => value instanceof Error)
 
-  let flatArgs = utils.flatten(args)
-  let textToJoin = ignore_empty ? flatArgs.filter((text) => text) : flatArgs
+  if (someError) {
+    return someError
+  }
 
-  if (Array.isArray(delimiter)) {
-    delimiter = utils.flatten(delimiter)
+  const joined = ignoreEmpty ? texts.filter((text) => text !== '') : texts
+  const parts = joined.map(
+    (text, i) => (i === 0 || delimiters.length === 0 ? '' : delimiters[(i - 1) % delimiters.length]) + text
+  )
 
-    let chunks = textToJoin.map((item) => [item])
-    let index = 0
+  return checkLength(parts.join(''))
+}
 
-    for (let i = 0; i < chunks.length - 1; i++) {
-      chunks[i].push(delimiter[index])
-      index++
+// Splits a text at every delimiter; where several start, the longest one counts
+function splitText(text, delimiters, ignoreCase) {
+  const fold = ignoreCase ? foldCase : (value) => value
+  const foldedText = fold(text)
+  const parts = []
+  let last = 0
+  let candidates = [...new Set(delimiters.map(fold))].map((value) => ({ value, index: foldedText.indexOf(value) }))
 
-      if (index === delimiter.length) {
-        index = 0
+  while (true) {
+    for (const candidate of candidates) {
+      if (candidate.index >= 0 && candidate.index < last) {
+        candidate.index = foldedText.indexOf(candidate.value, last)
       }
     }
 
-    textToJoin = utils.flatten(chunks)
+    candidates = candidates.filter((candidate) => candidate.index >= 0)
 
-    return textToJoin.join('')
+    if (candidates.length === 0) {
+      return [...parts, text.slice(last)]
+    }
+
+    const next = candidates.reduce((best, candidate) =>
+      candidate.index < best.index || (candidate.index === best.index && candidate.value.length > best.value.length)
+        ? candidate
+        : best
+    )
+
+    parts.push(text.slice(last, next.index))
+    last = next.index + next.value.length
+  }
+}
+
+/**
+ * Splits a text into rows and columns at delimiters.
+ *
+ * Category: Text
+ *
+ * @param {*} text The text to split.
+ * @param {*} col_delimiter The text, or an array of texts, that marks where to go to the next column.
+ * @param {*} [row_delimiter] Optional. The text, or an array of texts, that marks where to go to the next row.
+ * @param {*} [ignore_empty] Optional. TRUE leaves out empty parts. Default is FALSE.
+ * @param {*} [match_mode] Optional. 0 (default) for a case-sensitive match, 1 for a case-insensitive match.
+ * @param {*} [pad_with] Optional. The value that fills up shorter rows. Default is #N/A.
+ * @returns
+ */
+export function TEXTSPLIT(text, col_delimiter, row_delimiter, ignore_empty, match_mode, pad_with = error.na) {
+  if (arguments.length < 2) {
+    return error.value
   }
 
-  return textToJoin.join(delimiter)
+  text = toText(text)
+
+  const colDelimiters = col_delimiter === undefined ? [] : toTexts(col_delimiter)
+  const rowDelimiters = row_delimiter === undefined ? [] : toTexts(row_delimiter)
+  const delimiters = [...colDelimiters, ...rowDelimiters]
+  const ignoreEmpty = toLogical(ignore_empty)
+  const ignoreCase = toOption(match_mode)
+  const someError = [text, ...delimiters, ignoreEmpty, ignoreCase].find((value) => value instanceof Error)
+
+  if (someError) {
+    return someError
+  }
+
+  if (delimiters.length === 0 || delimiters.includes('') || Array.isArray(pad_with)) {
+    return error.value
+  }
+
+  const split = (value, by) => {
+    const parts = by.length > 0 ? splitText(value, by, ignoreCase) : [value]
+
+    return ignoreEmpty && by.length > 0 ? parts.filter((part) => part !== '') : parts
+  }
+
+  const rows = split(text, rowDelimiters)
+    .map((row) => split(row, colDelimiters))
+    .filter((row) => !ignoreEmpty || row.length > 0)
+
+  if (rows.length === 0) {
+    return error.calc
+  }
+
+  const width = rows.reduce((max, row) => Math.max(max, row.length), 0)
+
+  if (rows.length * width > MAX_CELLS) {
+    return error.num
+  }
+
+  return rows.map((row) => [...row, ...Array(width - row.length).fill(pad_with)])
 }
 
 /**
@@ -894,18 +1404,54 @@ export function TEXTJOIN(delimiter, ignore_empty, ...args) {
  * @returns
  */
 export function TRIM(text) {
-  text = utils.parseString(text)
+  text = toText(text)
+
+  // only the space itself: Excel keeps line breaks and no-break spaces
+  return text instanceof Error ? text : text.replace(/ {2,}/g, ' ').replace(/^ | $/g, '')
+}
+
+/**
+ * Returns the Unicode character that a number stands for.
+ *
+ * Category: Text
+ *
+ * @param {*} number The code point of the character.
+ * @returns
+ */
+export function UNICHAR(number) {
+  number = toNumber(number)
+
+  if (number instanceof Error) {
+    return number
+  }
+
+  const code = Math.trunc(number)
+
+  if (code < 1 || code > 0x10ffff) {
+    return error.value
+  }
+
+  // half of a surrogate pair is no character
+  return code >= 0xd800 && code <= 0xdfff ? error.na : String.fromCodePoint(code)
+}
+
+/**
+ * Returns the code point of the first character of a text.
+ *
+ * Category: Text
+ *
+ * @param {*} text The text whose first character you want the code point of.
+ * @returns
+ */
+export function UNICODE(text) {
+  text = toText(text)
 
   if (text instanceof Error) {
     return text
   }
 
-  return text.replace(/\s+/g, ' ').trim()
+  return text === '' ? error.value : text.codePointAt(0)
 }
-
-export const UNICHAR = CHAR
-
-export const UNICODE = CODE
 
 /**
  * Converts text to uppercase.
@@ -916,13 +1462,9 @@ export const UNICODE = CODE
  * @returns
  */
 export function UPPER(text) {
-  text = utils.parseString(text)
+  text = toText(text)
 
-  if (text instanceof Error) {
-    return text
-  }
-
-  return text.toUpperCase()
+  return text instanceof Error ? text : text.toUpperCase()
 }
 
 /**
@@ -934,44 +1476,42 @@ export function UPPER(text) {
  * @returns
  */
 export function VALUE(text) {
-  const anyError = utils.anyError(text)
-
-  if (anyError) {
-    return anyError
-  }
-
-  if (typeof text === 'number') {
+  if (typeof text === 'number' || text instanceof Error) {
     return text
   }
 
   if (!utils.isDefined(text)) {
-    text = ''
-  }
-
-  if (typeof text !== 'string') {
-    return error.value
-  }
-
-  const isPercent = /(%)$/.test(text) || /^(%)/.test(text)
-  text = text.replace(/^[^0-9-]{0,3}/, '')
-  text = text.replace(/[^0-9]{0,3}$/, '')
-  text = text.replace(/[ ,]/g, '')
-
-  if (text === '') {
     return 0
   }
 
-  let output = Number(text)
+  return (typeof text === 'string' ? parseValueText(text) : undefined) ?? error.value
+}
 
-  if (isNaN(output)) {
+/**
+ * Returns the text of any value.
+ *
+ * Category: Text
+ *
+ * @param {*} value The value to return as text.
+ * @param {*} [format] Optional. 0 (default) for a concise text, 1 for a strict one with quoted texts.
+ * @returns
+ */
+export function VALUETOTEXT(value, format) {
+  if (arguments.length < 1) {
     return error.value
   }
 
-  output = output || 0
+  const isStrict = toOption(format)
 
-  if (isPercent) {
-    output = output * 0.01
-  }
-
-  return output
+  return isStrict instanceof Error ? isStrict : checkLength(elementToText(value, isStrict))
 }
+
+// The functions that count bytes count characters unless the language is Chinese, Japanese or Korean
+export const FINDB = FIND
+export const JIS = DBCS
+export const LEFTB = LEFT
+export const LENB = LEN
+export const MIDB = MID
+export const REPLACEB = REPLACE
+export const RIGHTB = RIGHT
+export const SEARCHB = SEARCH

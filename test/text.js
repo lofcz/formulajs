@@ -50,9 +50,9 @@ describe('Text', () => {
   it('DOLLAR', () => {
     expect(text.DOLLAR(1234.567)).to.equal('$1,234.57')
     expect(text.DOLLAR(1234.567, -2)).to.equal('$1,200')
-    expect(text.DOLLAR(-1234.567, -2)).to.equal('$(1,200)')
-    expect(text.DOLLAR(-0.123, 4)).to.equal('$(0.1230)')
-    expect(text.DOLLAR(-99.888)).to.equal('$(99.89)')
+    expect(text.DOLLAR(-1234.567, -2)).to.equal('($1,200)')
+    expect(text.DOLLAR(-0.123, 4)).to.equal('($0.1230)')
+    expect(text.DOLLAR(-99.888)).to.equal('($99.89)')
     expect(text.DOLLAR('invalid')).to.equal(error.value)
     expect(text.DOLLAR(255)).to.equal('$255.00')
     expect(text.DOLLAR(367.456, 2)).to.equal('$367.46')
@@ -67,7 +67,8 @@ describe('Text', () => {
     expect(text.EXACT('yes', 'no')).to.equal(false)
     expect(text.EXACT('yes', 'yes', 'yes')).to.equal(error.na)
     expect(text.EXACT()).to.equal(error.na)
-    expect(text.EXACT('true', true)).to.equal(true)
+    expect(text.EXACT('TRUE', true)).to.equal(true)
+    expect(text.EXACT('true', true)).to.equal(false)
     expect(text.EXACT('12', 12)).to.equal(true)
     expect(text.EXACT('Word', '0')).to.equal(false)
   })
@@ -81,7 +82,7 @@ describe('Text', () => {
     expect(text.FIND('M', undefined)).to.equal(error.value)
     expect(text.FIND('M')).to.equal(error.na)
     expect(text.FIND()).to.equal(error.na)
-    expect(text.FIND(true, '12true')).to.equal(3)
+    expect(text.FIND(true, '12TRUE')).to.equal(3)
     expect(text.FIND(12, '312')).to.equal(2)
     expect(text.FIND(12, 312)).to.equal(2)
   })
@@ -112,7 +113,7 @@ describe('Text', () => {
     expect(text.LEFT('Sale Price', 4)).to.equal('Sale')
     expect(text.LEFT('Sweeden')).to.equal('S')
     expect(text.LEFT(42)).to.equal('4')
-    expect(text.LEFT(true)).to.equal('t')
+    expect(text.LEFT(true)).to.equal('T')
   })
 
   it('LEN', () => {
@@ -173,8 +174,8 @@ describe('Text', () => {
         it('when text defined and not string typed => treated as string', () => {
           expect(text.MID(-162, 1, 3)).to.equal('-16')
           expect(text.MID(162.178925, 3, 6)).to.equal('2.1789')
-          expect(text.MID(true, 3, 2)).to.equal('ue')
-          expect(text.MID(false, 2, 6)).to.equal('alse')
+          expect(text.MID(true, 3, 2)).to.equal('UE')
+          expect(text.MID(false, 2, 6)).to.equal('ALSE')
         })
       })
 
@@ -206,7 +207,7 @@ describe('Text', () => {
     })
 
     it('should throw an error in case of text input different from string', () => {
-      expect(text.NUMBERVALUE(true)).to.equal(error.na)
+      expect(text.NUMBERVALUE(true)).to.equal(error.value)
     })
   })
 
@@ -237,7 +238,7 @@ describe('Text', () => {
     expect(text.REPT('multiple ', 3)).to.equal('multiple multiple multiple ')
     expect(text.REPT('m')).to.equal('')
     expect(text.REPT()).to.equal('')
-    expect(text.REPT(true, 2)).to.equal('truetrue')
+    expect(text.REPT(true, 2)).to.equal('TRUETRUE')
     expect(text.REPT(12, 2)).to.equal('1212')
   })
 
@@ -251,7 +252,7 @@ describe('Text', () => {
     expect(text.RIGHT('something', 'invalid')).to.equal(error.value)
     expect(text.RIGHT()).to.equal('')
     expect(text.RIGHT(42)).to.equal('2')
-    expect(text.RIGHT(true)).to.equal('e')
+    expect(text.RIGHT(true)).to.equal('E')
   })
 
   it('SEARCH', () => {
@@ -270,7 +271,7 @@ describe('Text', () => {
       expect(text.SUBSTITUTE('Jim Alateras', undefined, 'ames')).to.equal('Jim Alateras')
       expect(text.SUBSTITUTE('Jim, Alateras, Sr.', ',', '')).to.equal('Jim Alateras Sr.')
       expect(text.SUBSTITUTE('', 'im', 'ames')).to.equal('')
-      expect(text.SUBSTITUTE(undefined, 'im', 'ames')).to.not.exist
+      expect(text.SUBSTITUTE(undefined, 'im', 'ames')).to.equal('')
     })
 
     it('should substitute regex meta-characters without interpretation', () => {
@@ -373,7 +374,7 @@ describe('Text', () => {
       'The sun will come up tomorrow.'
     )
     expect(text.TEXTJOIN(true, true, ['The', 'sun', 'will'], 'come', ['up', 'tomorrow.'])).to.equal(
-      'Thetruesuntruewilltruecometrueuptruetomorrow.'
+      'TheTRUEsunTRUEwillTRUEcomeTRUEupTRUEtomorrow.'
     )
     expect(text.TEXTJOIN(undefined, undefined, 'The', 'sun', 'will', 'come', 'up', 'tomorrow.')).to.equal(
       'Thesunwillcomeuptomorrow.'
@@ -385,15 +386,16 @@ describe('Text', () => {
     expect(text.TRIM(undefined)).to.equal('')
     expect(text.TRIM(error.na)).to.equal(error.na)
     expect(text.TRIM(' more  spaces ')).to.equal('more spaces')
-    expect(text.TRIM(true)).to.equal('true')
+    expect(text.TRIM(true)).to.equal('TRUE')
     expect(text.TRIM(10)).to.equal('10')
     expect(
       text.TRIM(
         `  spaces,      tabs, and
       new lines`
       )
-    ).to.equal('spaces, tabs, and new lines')
-    expect(text.TRIM('  spaces,\t\t\ttabs, and\nnew lines')).to.equal('spaces, tabs, and new lines')
+    ).to.equal('spaces, tabs, and\n new lines')
+    expect(text.TRIM('  spaces,\t\t\ttabs, and\nnew lines')).to.equal('spaces,\t\t\ttabs, and\nnew lines')
+    expect(text.TRIM('\u00a0a\u00a0')).to.equal('\u00a0a\u00a0')
   })
 
   it('UNICHAR', () => {
@@ -955,8 +957,8 @@ describe('Text', () => {
       expect(text.VALUE(3)).to.equal(3)
     })
 
-    it('should return 0 in case of null, empty input', () => {
-      expect(text.VALUE('')).to.equal(0)
+    it('should return 0 in case of null input, an error in case of empty text', () => {
+      expect(text.VALUE('')).to.equal(error.value)
       expect(text.VALUE()).to.equal(0)
       expect(text.VALUE(null)).to.equal(0)
     })
@@ -996,7 +998,7 @@ describe('Text', () => {
       expect(text.VALUE('123.45')).to.equal(123.45)
       expect(text.VALUE('10,000')).to.equal(10000)
       expect(text.VALUE('1,210,000')).to.equal(1210000)
-      expect(text.VALUE('11 000')).to.equal(11000)
+      expect(text.VALUE('11 000')).to.equal(error.value)
       expect(text.VALUE('-3.14')).to.equal(-3.14)
     })
 
@@ -1005,11 +1007,229 @@ describe('Text', () => {
       expect(text.VALUE('$11,000')).to.equal(11000)
     })
 
-    /**
-     * These test cases illustrate permissive input cases. They do not mirror exactly Excel behaviors.
-     */
-    it('could be less permissive', () => {
-      expect(text.VALUE('EUR1000')).to.equal(1000)
+    it('should refuse text around a number', () => {
+      expect(text.VALUE('EUR1000')).to.equal(error.value)
+    })
+  })
+
+  // Expected values up to the regular expressions are what Excel 16 returns or its documentation states.
+  it('FIND and SEARCH check start_num', () => {
+    for (const search of [text.FIND, text.SEARCH]) {
+      expect(search('a', 'abc', 0)).to.equal(error.value)
+      expect(search('a', 'abc', 5)).to.equal(error.value)
+      expect(search('', 'abc', 3)).to.equal(3)
+      expect(search('a', 'abca', 2)).to.equal(4)
+    }
+  })
+
+  it('SEARCH takes wildcards, FIND does not', () => {
+    expect(text.SEARCH('b?d', 'abcde')).to.equal(2)
+    expect(text.SEARCH('B*E', 'abcde')).to.equal(2)
+    expect(text.SEARCH('~*', 'ab*c')).to.equal(3)
+    expect(text.SEARCH('~a', 'b~a')).to.equal(3)
+    expect(text.FIND('*', 'a*b')).to.equal(2)
+    expect(text.FIND('?', 'abc')).to.equal(error.value)
+  })
+
+  it('counts a character outside the basic plane as one', () => {
+    expect(text.LEN('😀')).to.equal(1)
+    expect(text.LEFT('😀a', 1)).to.equal('😀')
+    expect(text.RIGHT('a😀b', 2)).to.equal('😀b')
+    expect(text.MID('😀ab', 2, 1)).to.equal('a')
+    expect(text.FIND('b', '😀ab')).to.equal(3)
+    expect(text.SEARCH('B', '😀bb', 3)).to.equal(3)
+    expect(text.UNICHAR(128512)).to.equal('😀')
+    expect(text.UNICODE('😀x')).to.equal(128512)
+    expect(text.UNICHAR(0xd800)).to.equal(error.na)
+    expect(text.UNICHAR(0x110000)).to.equal(error.value)
+  })
+
+  it('LEFT, RIGHT and MID check the number of characters', () => {
+    expect(text.LEFT('abc', 1.9)).to.equal('a')
+    expect(text.LEFT('abc', undefined)).to.equal('')
+    expect(text.LEFT('abc', -1)).to.equal(error.value)
+    expect(text.RIGHT('abc', 0)).to.equal('')
+    expect(text.RIGHT('abc', 10)).to.equal('abc')
+    expect(text.RIGHT('abc', -1)).to.equal(error.value)
+    expect(text.MID('abc', 1, 0)).to.equal('')
+    expect(text.MID('hello', 1e10, 1)).to.equal(error.value)
+  })
+
+  it('writes numbers the way Excel does', () => {
+    expect(text.CONCAT(1 / 3)).to.equal('0.333333333333333')
+    expect(text.CONCAT(0.1 + 0.2)).to.equal('0.3')
+    expect(text.LEN(123456789012345680)).to.equal(18)
+    expect(text.LOWER(1e20)).to.equal('1e+20')
+    expect(text.UPPER(1.5e-10)).to.equal('0.00000000015')
+  })
+
+  it('refuses a result of more than 32767 characters', () => {
+    const long = 'x'.repeat(32767)
+
+    expect(text.REPT('ab', 16383)).to.equal('ab'.repeat(16383))
+    expect(text.REPT('ab', 16384)).to.equal(error.value)
+    expect(text.REPT('ab', -1)).to.equal(error.value)
+    expect(text.CONCAT(long, 'y')).to.equal(error.value)
+    expect(text.TEXTJOIN('', true, long, 'y')).to.equal(error.value)
+    expect(text.SUBSTITUTE(long, 'x', 'yy')).to.equal(error.value)
+  })
+
+  it('CONCAT and TEXTJOIN take ranges', () => {
+    const range = [
+      ['a', null],
+      ['', 1]
+    ]
+
+    expect(text.CONCAT(range, true)).to.equal('a1TRUE')
+    expect(text.CONCAT([['a', error.na]])).to.equal(error.na)
+    expect(text.TEXTJOIN(',', true, range, 'c')).to.equal('a,1,c')
+    expect(text.TEXTJOIN(',', false, range, 'c')).to.equal('a,,,1,c')
+    expect(text.TEXTJOIN(',', undefined, [['a', '', 'b']])).to.equal('a,b')
+    expect(text.TEXTJOIN(',', '', range)).to.equal(error.value)
+    expect(text.TEXTJOIN([['-', '+']], true, [[1, 2, 3, 4]])).to.equal('1-2+3-4')
+  })
+
+  it('CLEAN removes the first 32 characters of ASCII only', () => {
+    expect(text.CLEAN('a\x00b\x1fc\x7fd')).to.equal('abc\x7fd')
+    expect(text.CLEAN(12.5)).to.equal('12.5')
+  })
+
+  it('PROPER starts a word after every character that is no letter', () => {
+    expect(text.PROPER("o'neil 2nd ÉCOLE")).to.equal("O'Neil 2Nd École")
+  })
+
+  it('SUBSTITUTE replaces the instance asked for', () => {
+    expect(text.SUBSTITUTE('aaaa', 'aa', 'b', 2)).to.equal('aab')
+    expect(text.SUBSTITUTE('a1a1', 1, 2)).to.equal('a2a2')
+    expect(text.SUBSTITUTE('abc', '', 'x')).to.equal('abc')
+    expect(text.SUBSTITUTE('abc', 'b', 'x', 0)).to.equal(error.value)
+    expect(text.SUBSTITUTE('abc', 'b', error.na)).to.equal(error.na)
+  })
+
+  it('NUMBERVALUE reads percent signs and refuses misplaced separators', () => {
+    expect(text.NUMBERVALUE('3.5%')).to.equal(0.035)
+    expect(text.NUMBERVALUE('9%%')).to.approximately(0.0009, 1e-15)
+    expect(text.NUMBERVALUE(' 3 000 ')).to.equal(3000)
+    expect(text.NUMBERVALUE('1;5', ';x', '|')).to.equal(1.5)
+    expect(text.NUMBERVALUE('1,5', ',')).to.equal(1.5)
+    expect(text.NUMBERVALUE('1.000,5')).to.equal(error.value)
+    expect(text.NUMBERVALUE('1.2.3')).to.equal(error.value)
+    expect(text.NUMBERVALUE('1,5', '.', '.')).to.equal(error.value)
+    expect(text.NUMBERVALUE('1', '')).to.equal(error.value)
+  })
+
+  it('VALUE reads currency, fractions, dates and times', () => {
+    expect(text.VALUE('-$1,234.50')).to.equal(-1234.5)
+    expect(text.VALUE('(1,000)')).to.equal(-1000)
+    expect(text.VALUE('1 1/2')).to.equal(1.5)
+    expect(text.VALUE('1,23')).to.equal(error.value)
+    expect(text.VALUE('1/15/2024')).to.equal(45306)
+    expect(text.VALUE('2024-01-15 06:00')).to.equal(45306.25)
+    expect(text.VALUE('6 PM')).to.equal(0.75)
+  })
+
+  it('DOLLAR writes large numbers and up to 127 decimals', () => {
+    expect(text.DOLLAR(1e22)).to.equal('$10,000,000,000,000,000,000,000.00')
+    expect(text.DOLLAR(1.5, 120)).to.equal('$1.5' + '0'.repeat(119))
+    expect(text.DOLLAR(1.5, 128)).to.equal(error.value)
+    expect(text.DOLLAR(5, -400)).to.equal('$0')
+    expect(text.DOLLAR(-0.001)).to.equal('$0.00')
+  })
+
+  it('BAHTTEXT', () => {
+    expect(text.BAHTTEXT(0)).to.equal('ศูนย์บาทถ้วน')
+    expect(text.BAHTTEXT(77.225)).to.equal('เจ็ดสิบเจ็ดบาทยี่สิบสามสตางค์')
+    expect(text.BAHTTEXT(-0.5)).to.equal('ลบห้าสิบสตางค์')
+    expect(text.BAHTTEXT(1e22)).to.equal('หนึ่งหมื่นล้านล้านล้านบาทถ้วน')
+    expect(text.BAHTTEXT(1e307)).to.match(/^สิบล้าน.*บาทถ้วน$/)
+    expect(text.BAHTTEXT('x')).to.equal(error.value)
+  })
+
+  it('ASC and DBCS', () => {
+    expect(text.ASC('ＡＢＣ　１')).to.equal('ABC 1')
+    expect(text.ASC('ガパア')).to.equal('ｶﾞﾊﾟｱ')
+    expect(text.DBCS('ABC 1')).to.equal('ＡＢＣ　１')
+    expect(text.DBCS('ｶﾞﾊﾟｱﾞ')).to.equal('ガパア゛')
+    expect(text.JIS).to.equal(text.DBCS)
+    expect(text.PHONETIC('東京')).to.equal('東京')
+  })
+
+  it('ARRAYTOTEXT and VALUETOTEXT', () => {
+    const data = [
+      [1, 'a', true],
+      [null, error.na, 2.5]
+    ]
+
+    expect(text.ARRAYTOTEXT(data)).to.equal('1, a, TRUE, , #N/A, 2.5')
+    expect(text.ARRAYTOTEXT(data, 1)).to.equal('{1,"a",TRUE;,#N/A,2.5}')
+    expect(text.ARRAYTOTEXT(data, 2)).to.equal(error.value)
+    expect(text.VALUETOTEXT('say "hi"')).to.equal('say "hi"')
+    expect(text.VALUETOTEXT('say "hi"', 1)).to.equal('"say ""hi"""')
+    expect(text.VALUETOTEXT(error.div0)).to.equal('#DIV/0!')
+  })
+
+  describe('TEXTSPLIT', () => {
+    it('splits into columns and rows', () => {
+      expect(text.TEXTSPLIT('a,b,c', ',')).to.deep.equal([['a', 'b', 'c']])
+      expect(text.TEXTSPLIT('a;b', undefined, ';')).to.deep.equal([['a'], ['b']])
+      expect(text.TEXTSPLIT('a,b;c', ',', ';', false, 0, '')).to.deep.equal([
+        ['a', 'b'],
+        ['c', '']
+      ])
+      expect(text.TEXTSPLIT('a,b;c', ',', ';')[1][1]).to.equal(error.na)
+    })
+
+    it('takes several delimiters, the longest one first', () => {
+      expect(text.TEXTSPLIT('a, b;c', [[',', ', ', ';']])).to.deep.equal([['a', 'b', 'c']])
+    })
+
+    it('leaves out empty parts and ignores case when asked to', () => {
+      expect(text.TEXTSPLIT('a,,b', ',')).to.deep.equal([['a', '', 'b']])
+      expect(text.TEXTSPLIT('a;;b', ',', ';', true)).to.deep.equal([['a'], ['b']])
+      expect(text.TEXTSPLIT(',,', ',', undefined, true)).to.equal(error.calc)
+      expect(text.TEXTSPLIT('aXbxc', 'x', undefined, false, 1)).to.deep.equal([['a', 'b', 'c']])
+    })
+
+    it('refuses a missing or empty delimiter and an array to pad with', () => {
+      expect(text.TEXTSPLIT('abc', undefined, undefined)).to.equal(error.value)
+      expect(text.TEXTSPLIT('a,b', ',', '')).to.equal(error.value)
+      expect(text.TEXTSPLIT('1,2', ',', undefined, undefined, undefined, [['p']])).to.equal(error.value)
+    })
+  })
+
+  describe('regular expressions', () => {
+    it('REGEXTEST', () => {
+      expect(text.REGEXTEST('abc123', '[0-9]+')).to.equal(true)
+      expect(text.REGEXTEST('ABC', '^abc$')).to.equal(false)
+      expect(text.REGEXTEST('ABC', '^abc$', 1)).to.equal(true)
+      expect(text.REGEXTEST('abc', '(')).to.equal(error.value)
+      expect(text.REGEXTEST('abc', 'a', 2)).to.equal(error.value)
+    })
+
+    it('REGEXEXTRACT', () => {
+      expect(text.REGEXEXTRACT('pressure 12.21bar', '[0-9]+\\.[0-9]+')).to.equal('12.21')
+      expect(text.REGEXEXTRACT('DylanWilliams', '[A-Z][a-z]+', 1)).to.deep.equal([['Dylan'], ['Williams']])
+      expect(text.REGEXEXTRACT('ab', '(a)(x)?(b)', 2)).to.deep.equal([['a', '', 'b']])
+      expect(text.REGEXEXTRACT('abc', '\\d')).to.equal(error.na)
+      expect(text.REGEXEXTRACT('abc', 'b', 3)).to.equal(error.value)
+    })
+
+    it('REGEXREPLACE', () => {
+      expect(text.REGEXREPLACE('a1b22c', '\\d+', '#')).to.equal('a#b#c')
+      expect(text.REGEXREPLACE('a1b2c3', '\\d', '#', 2)).to.equal('a1b#c3')
+      expect(text.REGEXREPLACE('a1b2c3', '\\d', '#', -1)).to.equal('a1b2c#')
+      expect(text.REGEXREPLACE('a1b2c3', '\\d', '#', 4)).to.equal('a1b2c3')
+      expect(text.REGEXREPLACE('John Smith', '(?<f>\\w+) (\\w+)', '$2, ${f}$$')).to.equal('Smith, John$')
+      expect(text.REGEXREPLACE('a', 'a', '${1')).to.equal(error.value)
+      expect(text.REGEXREPLACE('abc', 'x*', '-')).to.equal('-a-b-c-')
+    })
+
+    it('ends on patterns that backtrack without end elsewhere', () => {
+      const long = 'a'.repeat(32000)
+
+      expect(text.REGEXTEST(long + 'b', '^(a+)+$')).to.equal(false)
+      expect(text.REGEXTEST('a'.repeat(60), '^((a+)+)\\1\\1b')).to.equal(error.value)
+      expect(text.REGEXREPLACE(long, 'a', 'b'.repeat(16000))).to.equal(error.value)
     })
   })
 })

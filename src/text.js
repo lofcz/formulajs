@@ -3,6 +3,7 @@ import * as utils from './utils/common.js'
 import { MAX_CELLS } from './utils/arrays.js'
 import { parseNumericText, parseValueText, toLogical, toNumber, toText } from './utils/convert.js'
 import { delimiterLengths } from './utils/delimiters.js'
+import { currencyAround } from './utils/currency.js'
 import { getLocale } from './utils/locale.js'
 import { foldCase, lowerCase, upperCase } from './utils/letter-case.js'
 import { formatNumber } from './utils/number-format.js'
@@ -425,9 +426,15 @@ export function DOLLAR(number, decimals = 2) {
   }
 
   const digits = decimalText(Math.abs(number), decimals)
-  const amount = '$' + localNumber(digits, true)
+  const [before, after] = currencyAround()
+  const amount = before + localNumber(digits, true) + after
 
-  return number < 0 && /[1-9]/.test(digits) ? '(' + amount + ')' : amount
+  if (number >= 0 || !/[1-9]/.test(digits)) {
+    return amount
+  }
+
+  // the parentheses are those of the United States
+  return getLocale().locale === 'en-US' ? '(' + amount + ')' : '-' + amount
 }
 
 /**

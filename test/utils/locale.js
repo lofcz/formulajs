@@ -26,13 +26,27 @@ const CZECH = { separators: { decimal: ',', group: '\u00a0' }, locale: 'cs-CZ', 
 describe('regional settings', () => {
   const inCzech = (fn) => locale.withLocale(CZECH, fn)
 
+  // "The name of the function (and the symbol that it uses) depends upon your language settings", Microsoft Support
+  it('give DOLLAR its currency', () => {
+    const dollar = (tag, value) => locale.withLocale({ locale: tag }, () => DOLLAR(value))
+
+    expect(dollar('en-US', -5.5)).to.equal('($5.50)')
+    expect(dollar('en-GB', -5.5)).to.equal('-£5.50')
+    expect(dollar('cs', 5.5)).to.equal('5.50 Kč')
+    expect(dollar('sk-SK', 5.5)).to.equal('5.50 €')
+    expect(dollar('pl-PL', 5.5)).to.equal('5.50 zł')
+    expect(dollar('de-DE', 5.5)).to.equal('5.50 €')
+    expect(dollar('de-CH', 5.5)).to.equal('CHF 5.50')
+    expect(dollar('not a tag', 5.5)).to.equal('$5.50')
+  })
+
   it('write numbers', () => {
     inCzech(() => {
       expect(TEXT(1234.5, '#,##0.00')).to.equal('1\u00a0234,50')
       expect(TEXT(46380, 'dddd d. mmmm yyyy')).to.equal('čtvrtek 24. prosinec 2026')
       expect(FIXED(1234.567, 1)).to.equal('1\u00a0234,6')
       expect(FIXED(1234.567, 1, true)).to.equal('1234,6')
-      expect(DOLLAR(-1234.5)).to.equal('($1\u00a0234,50)')
+      expect(DOLLAR(-1234.5)).to.equal('-1\u00a0234,50 Kč')
       expect(LEFT(1.25, 3)).to.equal('1,2')
       expect(LEN(1e-7)).to.equal(9)
       expect(numberFormat.formatGeneral(1.5)).to.equal('1,5')

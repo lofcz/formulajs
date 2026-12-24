@@ -699,6 +699,11 @@ describe('Math & Trig', () => {
     expect(mathTrig.QUOTIENT(5, 2)).to.equal(2)
     expect(mathTrig.QUOTIENT(4.5, 3.1)).to.equal(1)
     expect(mathTrig.QUOTIENT(-10, 3)).to.equal(-3)
+    expect(mathTrig.QUOTIENT(0.0000005, 1)).to.equal(0)
+    expect(mathTrig.QUOTIENT(7, 1e15)).to.equal(0)
+    expect(mathTrig.QUOTIENT(1e21, 1)).to.equal(1e21)
+    expect(mathTrig.QUOTIENT(7, 0)).to.equal(error.div0)
+    expect(mathTrig.QUOTIENT(0, 0)).to.equal(error.div0)
     expect(mathTrig.QUOTIENT(-10, 'invalid')).to.equal(error.value)
   })
 

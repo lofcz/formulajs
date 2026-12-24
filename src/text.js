@@ -1,6 +1,7 @@
 import * as error from './utils/error.js'
 import * as utils from './utils/common.js'
 import { parseNumericText, parseValueText, toLogical, toNumber, toText } from './utils/convert.js'
+import { delimiterLengths } from './utils/delimiters.js'
 import { RegexError, compilePattern } from './utils/regex.js'
 import { createWildcardMatcher } from './utils/wildcard.js'
 
@@ -106,6 +107,13 @@ function decimalText(number, decimals) {
 
   return padded.slice(0, -decimals) + '.' + padded.slice(-decimals)
 }
+
+function groupThousands(digits) {
+  return digits.replace(/^\d+/, (whole) => whole.replace(/\B(?=(\d{3})+$)/g, ','))
+}
+
+// The characters 128 to 159 of Windows-1252, the character set of Excel in English; the others are those of Latin-1
+const WINDOWS_1252 = '€\x81‚ƒ„…†‡ˆ‰Š‹Œ\x8DŽ\x8F\x90‘’“”•–—˜™š›œ\x9DžŸ'
 
 function elementToText(value, isStrict) {
   if (value instanceof Error) {
@@ -285,17 +293,19 @@ export function BAHTTEXT(number) {
  * @returns
  */
 export function CHAR(number) {
-  number = utils.parseNumber(number)
-
-  if (number === 0) {
-    return error.value
-  }
+  number = toNumber(number)
 
   if (number instanceof Error) {
     return number
   }
 
-  return String.fromCharCode(number)
+  const code = Math.trunc(number)
+
+  if (code < 1 || code > 255) {
+    return error.value
+  }
+
+  return code >= 128 && code < 160 ? WINDOWS_1252[code - 128] : String.fromCharCode(code)
 }
 
 /**
@@ -322,18 +332,26 @@ export function CLEAN(text) {
  * @returns
  */
 export function CODE(text) {
-  if (utils.anyIsError(text)) {
+  text = toText(text)
+
+  if (text instanceof Error) {
     return text
   }
 
-  text = text || ''
-  let result = text.charCodeAt(0)
-
-  if (isNaN(result)) {
-    result = error.value
+  if (text === '') {
+    return error.value
   }
 
-  return result
+  const code = text.charCodeAt(0)
+
+  if (code < 128 || (code >= 160 && code < 256)) {
+    return code
+  }
+
+  // a character outside of the character set counts as a question mark
+  const index = WINDOWS_1252.indexOf(text[0])
+
+  return index < 0 ? 63 : index + 128
 }
 
 /**
@@ -399,9 +417,36 @@ export function DOLLAR(number, decimals = 2) {
   }
 
   const digits = decimalText(Math.abs(number), decimals)
-  const amount = '$' + digits.replace(/^\d+/, (whole) => whole.replace(/\B(?=(\d{3})+(?!\d))/g, ','))
+  const amount = '$' + groupThousands(digits)
 
   return number < 0 && /[1-9]/.test(digits) ? '(' + amount + ')' : amount
+}
+
+/**
+ * Percent-encodes a text for use in a URL.
+ *
+ * Category: Web
+ *
+ * @param {*} text The text to encode.
+ * @returns
+ */
+export function ENCODEURL(text) {
+  if (text === undefined) {
+    return error.value
+  }
+
+  text = toText(text)
+
+  if (text instanceof Error) {
+    return text
+  }
+
+  // half of a surrogate pair has no UTF-8 form
+  if (!text.isWellFormed()) {
+    return error.value
+  }
+
+  return encodeURIComponent(text).replace(/[!'()*]/g, (char) => '%' + char.charCodeAt(0).toString(16).toUpperCase())
 }
 
 /**
@@ -453,32 +498,26 @@ export function FIND(find_text, within_text, start_num) {
  * @returns
  */
 export function FIXED(number, decimals = 2, no_commas = false) {
-  number = utils.parseNumber(number)
-  if (isNaN(number)) {
+  number = toNumber(number)
+  decimals = toNumber(decimals)
+  no_commas = toLogical(no_commas)
+
+  const someError = utils.anyError(number, decimals, no_commas)
+
+  if (someError) {
+    return someError
+  }
+
+  decimals = Math.trunc(decimals)
+
+  if (decimals > 127) {
     return error.value
   }
 
-  decimals = utils.parseNumber(decimals)
-  if (isNaN(decimals)) {
-    return error.value
-  }
+  const digits = decimalText(Math.abs(number), decimals)
+  const sign = number < 0 && /[1-9]/.test(digits) ? '-' : ''
 
-  if (decimals < 0) {
-    const factor = Math.pow(10, -decimals)
-    number = Math.round(number / factor) * factor
-  } else {
-    number = number.toFixed(decimals)
-  }
-
-  if (no_commas) {
-    number = number.toString().replace(/,/g, '')
-  } else {
-    const parts = number.toString().split('.')
-    parts[0] = parts[0].replace(/\B(?=(\d{3})+$)/g, ',')
-    number = parts.join('.')
-  }
-
-  return number
+  return sign + (no_commas ? digits : groupThousands(digits))
 }
 
 /**
@@ -861,14 +900,29 @@ export function REGEXTEST(text, pattern, case_sensitivity) {
  * @returns
  */
 export function REPLACE(old_text, num_chars, length, new_text) {
-  num_chars = utils.parseNumber(num_chars)
-  length = utils.parseNumber(length)
-
-  if (utils.anyIsError(num_chars, length) || typeof old_text !== 'string' || typeof new_text !== 'string') {
+  if (arguments.length < 4) {
     return error.value
   }
 
-  return old_text.substr(0, num_chars - 1) + new_text + old_text.substr(num_chars - 1 + length)
+  const text = toText(old_text)
+  const start = toNumber(num_chars)
+  const count = toNumber(length)
+  const replacement = toText(new_text)
+  const someError = utils.anyError(text, start, count, replacement)
+
+  if (someError) {
+    return someError
+  }
+
+  if (start < 1 || count < 0 || Math.trunc(start) > MAX_TEXT_LENGTH || Math.trunc(count) > MAX_TEXT_LENGTH) {
+    return error.value
+  }
+
+  const begin = Math.trunc(start) - 1
+
+  return checkLength(
+    text.slice(0, indexAfter(text, begin)) + replacement + text.slice(indexAfter(text, begin + Math.trunc(count)))
+  )
 }
 
 /**
@@ -1168,7 +1222,7 @@ function textAroundDelimiter(after, text, delimiter, instance_num, match_mode, m
     return error.value
   }
 
-  const shortestLength = Math.min(...delimiters.map((item) => item.length))
+  const shortestLength = delimiters.reduce((min, item) => Math.min(min, item.length), Infinity)
 
   if (!isInstanceOmitted && shortestLength > 0 && Math.abs(instance_num) > text.length - shortestLength + 1) {
     return error.value
@@ -1187,22 +1241,8 @@ function textAroundDelimiter(after, text, delimiter, instance_num, match_mode, m
   }
 
   const fold = match_mode === 1 ? foldCase : (value) => value
-  const foldedText = fold(text)
-  const candidates = [...new Set(delimiters.map(fold))]
-    .filter((item) => foldedText.includes(item))
-    .sort((a, b) => b.length - a.length)
-
-  // length of the longest delimiter starting at `position`, or -1
-  const matchLengthAt = (position) => {
-    // an empty delimiter matches everywhere and wins over a longer one
-    if (shortestLength === 0) {
-      return 0
-    }
-
-    const candidate = candidates.find((item) => foldedText.startsWith(item, position))
-
-    return candidate === undefined ? -1 : candidate.length
-  }
+  // an empty delimiter matches everywhere and wins over a longer one
+  const lengths = shortestLength === 0 ? undefined : delimiterLengths(fold(text), delimiters.map(fold))
 
   const forward = instance_num > 0
   const target = Math.abs(instance_num)
@@ -1211,9 +1251,9 @@ function textAroundDelimiter(after, text, delimiter, instance_num, match_mode, m
   let position = forward ? 0 : text.length
 
   while (position >= 0 && position <= text.length) {
-    const length = matchLengthAt(position)
+    const length = lengths ? lengths[position] : 0
 
-    if (length < 0) {
+    if (lengths && !length) {
       position += forward ? 1 : -1
       continue
     }
@@ -1308,33 +1348,23 @@ export function TEXTJOIN(delimiter, ignore_empty, ...args) {
 // Splits a text at every delimiter; where several start, the longest one counts
 function splitText(text, delimiters, ignoreCase) {
   const fold = ignoreCase ? foldCase : (value) => value
-  const foldedText = fold(text)
+  const lengths = delimiterLengths(fold(text), delimiters.map(fold))
   const parts = []
   let last = 0
-  let candidates = [...new Set(delimiters.map(fold))].map((value) => ({ value, index: foldedText.indexOf(value) }))
+  let position = 0
 
-  while (true) {
-    for (const candidate of candidates) {
-      if (candidate.index >= 0 && candidate.index < last) {
-        candidate.index = foldedText.indexOf(candidate.value, last)
-      }
+  while (position < text.length) {
+    if (lengths[position] === 0) {
+      position++
+      continue
     }
 
-    candidates = candidates.filter((candidate) => candidate.index >= 0)
-
-    if (candidates.length === 0) {
-      return [...parts, text.slice(last)]
-    }
-
-    const next = candidates.reduce((best, candidate) =>
-      candidate.index < best.index || (candidate.index === best.index && candidate.value.length > best.value.length)
-        ? candidate
-        : best
-    )
-
-    parts.push(text.slice(last, next.index))
-    last = next.index + next.value.length
+    parts.push(text.slice(last, position))
+    position += lengths[position]
+    last = position
   }
+
+  return [...parts, text.slice(last)]
 }
 
 /**

@@ -7,7 +7,11 @@ describe('Text', () => {
   it('CHAR', () => {
     expect(text.CHAR(65)).to.equal('A')
     expect(text.CHAR(255)).to.equal('ÿ')
-    expect(text.CHAR(1000)).to.equal('Ϩ')
+    expect(text.CHAR(128)).to.equal('€')
+    expect(text.CHAR(159)).to.equal('Ÿ')
+    expect(text.CHAR(2.5)).to.equal('\x02')
+    expect(text.CHAR(256)).to.equal(error.value)
+    expect(text.CHAR(-1)).to.equal(error.value)
     expect(text.CHAR(undefined)).to.equal(error.value)
     expect(text.CHAR(error.na)).to.equal(error.na)
     expect(text.CHAR('invalid')).to.equal(error.value)
@@ -24,7 +28,10 @@ describe('Text', () => {
     expect(text.CODE(undefined)).to.equal(error.value)
     expect(text.CODE(error.na)).to.equal(error.na)
     expect(text.CODE('A')).to.equal(65)
-    expect(text.CODE('Ϩ')).to.equal(1000)
+    expect(text.CODE('€')).to.equal(128)
+    expect(text.CODE('ÿ')).to.equal(255)
+    expect(text.CODE('😀')).to.equal(63)
+    expect(text.CODE(true)).to.equal(84)
   })
 
   it('CONCATENATE', () => {
@@ -103,6 +110,13 @@ describe('Text', () => {
     expect(text.FIXED(1234.567899, 5)).to.equal('1,234.56790')
     expect(text.FIXED(1234.5, 5)).to.equal('1,234.50000')
     expect(text.FIXED(123456.9, 4)).to.equal('123,456.9000')
+    expect(text.FIXED(1.005, 2)).to.equal('1.01')
+    expect(text.FIXED(1e22)).to.equal('10,000,000,000,000,000,000,000.00')
+    expect(text.FIXED(1.5, 120)).to.equal('1.5' + '0'.repeat(119))
+    expect(text.FIXED(1.5, 128)).to.equal(error.value)
+    expect(text.FIXED(-1234.5, 0)).to.equal('-1,235')
+    expect(text.FIXED(-0.001)).to.equal('0.00')
+    expect(text.FIXED(error.na)).to.equal(error.na)
   })
 
   it('LEFT', () => {
@@ -228,6 +242,16 @@ describe('Text', () => {
     expect(text.REPLACE('2009', 3, 2, '10')).to.equal('2010')
     expect(text.REPLACE('123456', 1, 3, '@')).to.equal('@456')
     expect(text.REPLACE()).to.equal(error.value)
+    expect(text.REPLACE(12345, 2, 2, '')).to.equal('145')
+    expect(text.REPLACE('abcdef', 2, 3, true)).to.equal('aTRUEef')
+    expect(text.REPLACE('abcdef', 2, 0, 'X')).to.equal('aXbcdef')
+    expect(text.REPLACE('abcdef', 255, 3, 'X')).to.equal('abcdefX')
+    expect(text.REPLACE('😀bc', 2, 1, 'X')).to.equal('😀Xc')
+    expect(text.REPLACE('abcdef', 0, 3, 'X')).to.equal(error.value)
+    expect(text.REPLACE('abcdef', 2, -1, 'X')).to.equal(error.value)
+    expect(text.REPLACE('abcdef', 1000000, 3, 'X')).to.equal(error.value)
+    expect(text.REPLACE('abcdef', 2, 1000000, 'X')).to.equal(error.value)
+    expect(text.REPLACE('abcdef', error.na, 3, 'X')).to.equal(error.na)
   })
 
   it('REPT', () => {
@@ -1154,6 +1178,13 @@ describe('Text', () => {
     expect(text.PHONETIC('東京')).to.equal('東京')
   })
 
+  it('ENCODEURL', () => {
+    expect(text.ENCODEURL("a b/é(1)'😀~")).to.equal('a%20b%2F%C3%A9%281%29%27%F0%9F%98%80~')
+    expect(text.ENCODEURL(1.5)).to.equal('1.5')
+    expect(text.ENCODEURL('a\ud83d')).to.equal(error.value)
+    expect(text.ENCODEURL(undefined)).to.equal(error.value)
+  })
+
   it('ARRAYTOTEXT and VALUETOTEXT', () => {
     const data = [
       [1, 'a', true],
@@ -1231,5 +1262,15 @@ describe('Text', () => {
       expect(text.REGEXTEST('a'.repeat(60), '^((a+)+)\\1\\1b')).to.equal(error.value)
       expect(text.REGEXREPLACE(long, 'a', 'b'.repeat(16000))).to.equal(error.value)
     })
+  })
+
+  it('TEXTBEFORE, TEXTAFTER and TEXTSPLIT take a whole column of delimiters', () => {
+    const long = 'a'.repeat(32000) + '-b'
+    const delimiters = Array.from({ length: 200000 }, (_, i) => ['a' + i])
+
+    expect(text.TEXTAFTER(long, delimiters)).to.equal(error.na)
+    expect(text.TEXTAFTER(long, [...delimiters, ['-']], -1)).to.equal('b')
+    expect(text.TEXTBEFORE('x-a7y', [...delimiters, ['-']], 2)).to.equal('x-')
+    expect(text.TEXTSPLIT('x-a12y', [...delimiters, ['-']])).to.deep.equal([['x', '', 'y']])
   })
 })

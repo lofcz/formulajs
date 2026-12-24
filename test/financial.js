@@ -905,4 +905,67 @@ describe('Financial', () => {
     expect(financial.XNPV(0.09, values, dates)).to.approximately(2086.6718943024616, 1e-1)
     expect(financial.XNPV('invalid', values, dates)).to.equal(error.value)
   })
+
+  it('cash flow functions pass on the errors they are given and refuse impossible rates', () => {
+    const flows = [[-100], [50], [70]]
+    expect(financial.NPV(-1, flows)).to.equal(error.div0)
+    expect(financial.NPV(error.na, flows)).to.equal(error.na)
+    expect(financial.NPV(0.1, error.ref)).to.equal(error.ref)
+    expect(financial.IRR(flows, -1)).to.equal(error.value)
+    expect(financial.IRR(flows, 1e15)).to.approximately(0.12321245982864903, 1e-10)
+    expect(financial.IRR(flows, 9e307)).to.equal(error.value)
+    expect(financial.IRR(null)).to.equal(error.num)
+    expect(financial.IRR('x')).to.equal(error.num)
+    expect(financial.IRR([[-100], ['x'], [121]])).to.approximately(0.21, 1e-10)
+    expect(financial.IRR([[-100], [error.div0]])).to.equal(error.div0)
+    expect(financial.MIRR([[-100], [error.na]], 0.1, 0.1)).to.equal(error.na)
+    expect(financial.RATE(0, -100, 800)).to.equal(error.num)
+    expect(financial.RATE(-1, -100, 800)).to.equal(error.num)
+  })
+
+  it('FVSCHEDULE counts an empty cell as no interest and refuses logical values', () => {
+    expect(financial.FVSCHEDULE(100, [[0.1, null, 0.2]])).to.approximately(132, 1e-12)
+    expect(financial.FVSCHEDULE(100, [[0.1, true]])).to.equal(error.value)
+    expect(financial.FVSCHEDULE(100, [[0.1, error.ref]])).to.equal(error.ref)
+    expect(financial.FVSCHEDULE(100)).to.equal(error.na)
+  })
+
+  it('XNPV refuses dates before the first one, before 1900 and lists of different lengths', () => {
+    expect(financial.XNPV(0.09, [[-10000, 2750]], [[39448, 39000]])).to.equal(error.num)
+    expect(financial.XNPV(0.05, [[-100, 110]], [[0, 365]])).to.equal(error.num)
+    expect(financial.XNPV(0.1, -1, [[1], [2]])).to.equal(error.num)
+    expect(financial.XNPV(-1, [[-1, 2]], [[1, 20]])).to.equal(error.num)
+    expect(financial.XNPV(0.1, [['2', 2]], [[1, 20]])).to.equal(error.value)
+    expect(financial.XNPV(0.1, '2', 1)).to.equal(2)
+    expect(financial.XNPV(0.1, [[1], [error.div0]], [[1], [error.ref]])).to.equal(error.div0)
+    expect(financial.XNPV(0.1, [[-1, 2]], [[1, 2958464]])).to.equal(error.num)
+  })
+
+  it('XIRR checks the guess, the lengths, the dates and the flows in this order', () => {
+    expect(financial.XIRR(-5, 1)).to.equal(error.na)
+    expect(financial.XIRR([[-1], ['x']], [[1], [2]], -2)).to.equal(error.num)
+    expect(financial.XIRR([[-1], [2]], [[1], [20]], true)).to.equal(error.value)
+    expect(financial.XIRR([[-1], [2], [3]], [[1], [error.ref]])).to.equal(error.num)
+    expect(financial.XIRR([[1], ['x']], [[1], [error.ref]])).to.equal(error.ref)
+    expect(financial.XIRR([[-1], ['x']], [[-1], [20]])).to.equal(error.num)
+    expect(financial.XIRR([[-1], [true]], [[1], [20]])).to.equal(error.value)
+  })
+
+  it('cash flow functions take 200,000 cells', () => {
+    const flows = Array.from({ length: 200000 }, (_, i) => [i === 0 ? -1000000 : 10])
+    const days = flows.map((_, i) => [40000 + i])
+    const started = Date.now()
+    expect(financial.IRR(flows)).to.approximately(0.000007968072, 1e-12)
+    expect(financial.XIRR(flows.slice(0, 20000), days.slice(0, 20000))).to.be.a('number')
+    expect(financial.XNPV(0.1, flows, days)).to.be.a('number')
+    expect(financial.MIRR(flows, 0.1, 0.1)).to.equal(error.num)
+    expect(
+      financial.FVSCHEDULE(
+        1,
+        flows.map(() => [0.00001])
+      )
+    ).to.approximately(7.389, 1e-3)
+    expect(financial.NPV(0.1, flows)).to.be.a('number')
+    expect(Date.now() - started).to.be.below(10000)
+  })
 })

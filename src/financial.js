@@ -1,7 +1,7 @@
 import * as error from './utils/error.js'
 import * as dateTime from './date-time.js'
 import * as utils from './utils/common.js'
-import { isDefined } from './utils/common.js'
+import { parseSerial } from './utils/serial.js'
 
 function validDate(d) {
   return d && d.getTime && !isNaN(d.getTime())
@@ -21,14 +21,45 @@ function annuity(rate, nper) {
   return (Math.abs(rate) < 0.01 ? Math.expm1(nper * Math.log1p(rate)) : Math.pow(1 + rate, nper) - 1) / rate
 }
 
+function isError(value) {
+  return value instanceof Error
+}
+
 function finiteOrNum(number) {
   return Number.isFinite(number) ? number : error.num
+}
+
+// Numbers of an array of cash flows, in their order: texts, logical values and empty cells are left out
+function cashFlows(values) {
+  const flows = [values].flat(Infinity)
+  const invalid = flows.find((flow) => flow instanceof Error)
+
+  if (invalid) {
+    return invalid
+  }
+
+  return flows.includes(NaN) ? error.value : flows.filter((flow) => typeof flow === 'number')
+}
+
+// Lists of cash flows and their dates, for XIRR and XNPV; a single value has to be one of its own kind to be counted
+function pairedLists(values, dates) {
+  const flows = [values].flat(Infinity)
+  const days = [dates].flat(Infinity)
+
+  if (flows.length !== days.length) {
+    const single = (list, parse) => (list.length === 1 ? parse(list[0]) : 0)
+
+    return utils.anyError(single(flows, utils.parseNumber), single(days, parseSerial)) || error.num
+  }
+
+  return { flows, days }
 }
 
 // Finds the rate nearest to `start` at which `npv` changes its sign, #NUM! if there is none
 function bisectRate(npv, start) {
   const minRate = -0.99999999
   const maxRate = 1000
+  start = Math.min(start, maxRate)
   const npvAtStart = npv(start)
 
   let low = start
@@ -647,25 +678,31 @@ export function FV(rate, nper, payment, value, type) {
  * @returns
  */
 export function FVSCHEDULE(principal, schedule) {
-  principal = utils.parseNumber(principal)
-  schedule = utils.parseNumberArray(utils.flatten(schedule))
-
-  if (utils.anyIsError(principal, schedule)) {
-    return error.value
+  if (principal === undefined || schedule === undefined) {
+    return error.na
   }
 
-  const n = schedule.length
+  principal = utils.parseNumber(principal)
+
+  if (principal instanceof Error) {
+    return principal
+  }
+
   let future = principal
 
-  // Apply all interests in schedule
+  // Apply all interests in schedule; an empty cell is no interest
+  for (const interest of [schedule].flat(Infinity)) {
+    const rate = typeof interest === 'boolean' ? error.value : utils.parseNumber(interest)
 
-  for (let i = 0; i < n; i++) {
-    // Apply scheduled interest
-    future *= 1 + schedule[i]
+    if (rate instanceof Error) {
+      return rate
+    }
+
+    future *= 1 + rate
   }
 
   // Return future value
-  return future
+  return finiteOrNum(future)
 }
 
 /**
@@ -730,27 +767,30 @@ export function IPMT(rate, per, nper, pv, fv, type) {
  */
 export function IRR(values, guess) {
   // Credits: algorithm inspired by Apache OpenOffice
-  guess = typeof guess === 'number' ? guess : typeof guess === 'undefined' ? 0.1 : utils.parseNumber(guess)
+  values = cashFlows(values)
+  guess = guess === undefined || guess === null ? 0.1 : utils.parseNumber(guess)
 
-  values = utils.flatten(values).filter(isDefined)
+  const invalid = utils.anyError(values, guess)
+  if (invalid) {
+    return invalid
+  }
 
-  values = utils.parseNumberArray(values)
-
-  if (utils.anyIsError(values, guess)) {
+  // Excel takes guesses above -100% and up to 2^53
+  if (guess <= -1 || guess > Number.MAX_SAFE_INTEGER + 1) {
     return error.value
   }
 
   // Use Float64Array for better performance with numeric operations
-  const cashFlows = new Float64Array(values.length)
+  const flows = new Float64Array(values.length)
 
   let positive = false
   let negative = false
   // Single-pass processing of input values
   for (let i = 0; i < values.length; i++) {
-    cashFlows[i] = values[i]
+    flows[i] = values[i]
 
-    if (cashFlows[i] > 0) positive = true
-    if (cashFlows[i] < 0) negative = true
+    if (flows[i] > 0) positive = true
+    if (flows[i] < 0) negative = true
   }
 
   // Return error if values does not contain at least one positive value and one negative value
@@ -762,21 +802,21 @@ export function IRR(values, guess) {
   const npv = (rate) => {
     if (rate <= -1) rate = -0.999999999
 
-    let result = cashFlows[0]
+    let result = flows[0]
     const r = 1 + rate
 
     // Avoid repeated Math.pow calls by using manual exponentiation
     let factor = 1
-    for (let i = 1; i < cashFlows.length; i++) {
+    for (let i = 1; i < flows.length; i++) {
       factor *= r
-      result += cashFlows[i] / factor
+      result += flows[i] / factor
     }
 
     return result
   }
 
   // Scale the residual tolerance with the cash flows, including very small amounts.
-  const scale = cashFlows.reduce((largest, flow) => Math.max(largest, Math.abs(flow)), 0)
+  const scale = flows.reduce((largest, flow) => Math.max(largest, Math.abs(flow)), 0)
   const isRoot = (value) => Number.isFinite(value) && Math.abs(value) <= 1e-12 * scale
 
   // Combined method: Start with Newton-Raphson for speed, then switch to bisection for reliability
@@ -894,12 +934,13 @@ export function ISPMT(rate, per, nper, pv) {
  * @returns
  */
 export function MIRR(values, finance_rate, reinvest_rate) {
-  values = utils.parseNumberArray(utils.flatten(values))
+  values = cashFlows(values)
   finance_rate = utils.parseNumber(finance_rate)
   reinvest_rate = utils.parseNumber(reinvest_rate)
 
-  if (utils.anyIsError(values, finance_rate, reinvest_rate)) {
-    return error.value
+  const invalid = utils.anyError(values, finance_rate, reinvest_rate)
+  if (invalid) {
+    return invalid
   }
 
   // Initialize number of values
@@ -921,7 +962,7 @@ export function MIRR(values, finance_rate, reinvest_rate) {
     return error.div0
   }
 
-  return Math.pow(receipts / costs, 1 / (n - 1)) - 1
+  return finiteOrNum(Math.pow(receipts / costs, 1 / (n - 1)) - 1)
 }
 
 /**
@@ -1008,30 +1049,41 @@ export function NPER(rate, pmt, pv, fv, type) {
  - If an argument is an array or reference, only numbers in that array or reference are counted. Empty values, logical values, text, or error values in the array or reference are ignored.
  * @returns
  */
-export function NPV() {
-  const args = utils.parseNumberArray(
-    utils.flatten(
-      Array.from(arguments).map((value, index) => (index > 0 && Array.isArray(value) ? utils.numbers(value) : value))
-    )
-  )
-
-  if (args instanceof Error) {
-    return args
+export function NPV(rate, ...args) {
+  if (args.length === 0) {
+    return error.value
   }
 
-  // Lookup rate
-  const rate = args[0]
+  rate = utils.parseNumber(rate)
 
-  // Initialize net present value
+  if (rate instanceof Error) {
+    return rate
+  }
+
+  if (rate === -1) {
+    return error.div0
+  }
+
   let value = 0
+  let period = 0
 
-  // Loop on all values
-  for (let j = 1; j < args.length; j++) {
-    value += args[j] / Math.pow(1 + rate, j)
+  for (const arg of args) {
+    // Only numbers count in an array, a value passed directly has to be one
+    const flows = Array.isArray(arg) ? arg.flat(Infinity).filter((flow) => typeof flow === 'number') : [arg]
+
+    for (const flow of flows) {
+      const number = utils.parseNumber(flow)
+
+      if (number instanceof Error) {
+        return number
+      }
+
+      period++
+      value += number / Math.pow(1 + rate, period)
+    }
   }
 
-  // Return net present value
-  return value
+  return finiteOrNum(value)
 }
 
 /**
@@ -1268,8 +1320,13 @@ export function RATE(nper, pmt, pv, fv, type, guess) {
   type = utils.parseNumber(type)
   guess = utils.parseNumber(guess)
 
-  if (utils.anyIsError(nper, pmt, pv, fv, type, guess)) {
-    return error.value
+  const invalid = utils.anyError(nper, pmt, pv, fv, type, guess)
+  if (invalid) {
+    return invalid
+  }
+
+  if (nper <= 0) {
+    return error.num
   }
 
   const epsMax = 1e-10
@@ -1553,70 +1610,55 @@ export function TBILLYIELD(settlement, maturity, pr) {
  */
 export function XIRR(values, dates, guess) {
   // Credits: algorithm inspired by Apache OpenOffice
-  values = utils.parseNumberArray(utils.flatten(values))
-  dates = utils.parseDateArray(utils.flatten(dates))
-  guess = utils.parseNumber(guess)
+  guess = typeof guess === 'boolean' ? error.value : utils.parseNumber(guess)
 
-  if (utils.anyIsError(values, dates, guess)) {
-    return error.value
+  if (guess instanceof Error) {
+    return guess
   }
-
-  // Calculates the resulting amount
-  const irrResult = (values, dates, rate) => {
-    const r = rate + 1
-    let result = values[0]
-
-    for (let i = 1; i < values.length; i++) {
-      result += values[i] / Math.pow(r, dateTime.DAYS(dates[i], dates[0]) / 365)
-    }
-
-    return result
-  }
-
-  // Calculates the first derivation
-  const irrResultDeriv = (values, dates, rate) => {
-    const r = rate + 1
-    let result = 0
-
-    for (let i = 1; i < values.length; i++) {
-      const frac = dateTime.DAYS(dates[i], dates[0]) / 365
-      result -= (frac * values[i]) / Math.pow(r, frac + 1)
-    }
-
-    return result
-  }
-
-  // Check that values contains at least one positive value and one negative value
-  let positive = false
-  let negative = false
-
-  for (let i = 0; i < values.length; i++) {
-    if (values[i] > 0) {
-      positive = true
-    }
-
-    if (values[i] < 0) {
-      negative = true
-    }
-  }
-
-  // Return error if values does not contain at least one positive value and one negative value
-  if (!positive || !negative) {
-    return error.num
-  }
-
-  guess = guess || 0.1
 
   // Excel accepts no guess of -100% or less
   if (guess <= -1) {
     return error.num
   }
 
+  const lists = pairedLists(values, dates)
+
+  if (lists instanceof Error) {
+    return lists
+  }
+
+  if (lists.flows.length === 1) {
+    return utils.anyError(utils.parseNumber(lists.flows[0])) || error.na
+  }
+
+  const serials = lists.days.map(parseSerial)
+  const flows = lists.flows.map((flow) => (typeof flow === 'boolean' ? error.value : utils.parseNumber(flow)))
+  const invalid = serials.find(isError) || flows.find(isError)
+  if (invalid) {
+    return invalid
+  }
+
+  const days = serials.map((serial) => serial - serials[0])
+
+  // Return error if the flows do not contain at least one positive value and one negative value
+  if (!flows.some((flow) => flow > 0) || !flows.some((flow) => flow < 0)) {
+    return error.num
+  }
+
+  // Calculates the resulting amount
+  const irrResult = (rate) => flows.reduce((sum, flow, i) => sum + flow / Math.pow(1 + rate, days[i] / 365), 0)
+
+  // Calculates the first derivation
+  const irrResultDeriv = (rate) =>
+    flows.reduce((sum, flow, i) => sum - ((days[i] / 365) * flow) / Math.pow(1 + rate, days[i] / 365 + 1), 0)
+
+  guess = guess || 0.1
+
   // Newton's method first
   let rate = guess
 
   for (let i = 0; i < 100; i++) {
-    const step = irrResult(values, dates, rate) / irrResultDeriv(values, dates, rate)
+    const step = irrResult(rate) / irrResultDeriv(rate)
 
     if (!Number.isFinite(step)) {
       break
@@ -1637,7 +1679,7 @@ export function XIRR(values, dates, guess) {
   }
 
   // Newton's method can run away from an existing rate, so search around the guess
-  return bisectRate((rate) => irrResult(values, dates, rate), guess)
+  return bisectRate(irrResult, guess)
 }
 
 /**
@@ -1651,19 +1693,62 @@ export function XIRR(values, dates, guess) {
  * @returns
  */
 export function XNPV(rate, values, dates) {
-  rate = utils.parseNumber(rate)
-  values = utils.parseNumberArray(utils.flatten(values))
-  dates = utils.parseDateArray(utils.flatten(dates))
+  rate = typeof rate === 'boolean' ? error.value : utils.parseNumber(rate)
 
-  if (utils.anyIsError(rate, values, dates)) {
-    return error.value
+  if (rate instanceof Error) {
+    return rate
   }
 
+  const lists = pairedLists(values, dates)
+
+  if (lists instanceof Error) {
+    return lists
+  }
+
+  const { flows, days } = lists
+  const first = parseSerial(days[0])
+  const isSingle = flows.length === 1
   let result = 0
 
-  for (let i = 0; i < values.length; i++) {
-    result += values[i] / Math.pow(1 + rate, dateTime.DAYS(dates[i], dates[0]) / 365)
+  for (let i = 0; i < flows.length; i++) {
+    if (flows[i] instanceof Error) {
+      return flows[i]
+    }
+
+    const day = parseSerial(days[i])
+
+    // Excel answers #NUM! to whatever it cannot use after the first pair, except to an error it is given
+    if (day instanceof Error) {
+      return i > 0 && !(days[i] instanceof Error) ? error.num : day
+    }
+
+    // Return error if a date is before the first one or before 1900
+    if (day < first || first < 1) {
+      return error.num
+    }
+
+    const flow = flows[i] ?? 0
+
+    // Text counts as a number only when it is the single flow
+    if (typeof flow === 'boolean' || (typeof flow !== 'number' && !isSingle)) {
+      return i > 0 ? error.num : error.value
+    }
+
+    const amount = utils.parseNumber(flow)
+
+    if (amount instanceof Error) {
+      return amount
+    }
+
+    const factor = Math.pow(1 + rate, (day - first) / 365)
+
+    // Return error if there is no growth to discount by
+    if (rate <= -1 || factor === Infinity) {
+      return error.num
+    }
+
+    result += amount / factor
   }
 
-  return result
+  return finiteOrNum(result)
 }

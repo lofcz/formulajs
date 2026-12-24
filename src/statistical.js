@@ -11,6 +11,37 @@ import { T } from './text.js'
 const SQRT2PI = 2.5066282746310002
 
 /**
+ * Reads two paired ranges as numbers, without the pairs that have an empty cell.
+ *
+ * @param {*} array1
+ * @param {*} array2
+ * @returns {[number[], number[]]|Error} #N/A for ranges of different lengths, #DIV/0! when no pair is left.
+ */
+function parsePairs(array1, array2) {
+  if (!utils.isDefined(array1) || !utils.isDefined(array2)) {
+    return error.value
+  }
+
+  const flat1 = utils.flatten(array1)
+  const flat2 = utils.flatten(array2)
+
+  if (flat1.length !== flat2.length) {
+    return error.na
+  }
+
+  const [values1, values2] = utils.withoutEmptyPairs(flat1, flat2)
+
+  if (values1.length === 0) {
+    return error.div0
+  }
+
+  const numbers1 = utils.parseNumberArray(values1)
+  const numbers2 = utils.parseNumberArray(values2)
+
+  return utils.anyIsError(numbers1, numbers2) ? error.value : [numbers1, numbers2]
+}
+
+/**
  * Returns the average of the absolute deviations of data points from their mean.
  *
  * Category: Statistical
@@ -598,17 +629,7 @@ CONFIDENCE.T = (alpha, standard_dev, size) => {
  * @returns
  */
 export function CORREL(array1, array2) {
-  // A pair is skipped when either cell is empty, as in Excel
-  ;[array1, array2] = utils.withoutEmptyPairs(utils.flatten(array1), utils.flatten(array2))
-
-  array1 = utils.parseNumberArray(utils.flatten(array1))
-  array2 = utils.parseNumberArray(utils.flatten(array2))
-
-  if (utils.anyIsError(array1, array2)) {
-    return error.value
-  }
-
-  return jStat.corrcoeff(array1, array2)
+  return PEARSON(array1, array2)
 }
 
 /**
@@ -752,15 +773,13 @@ export const COVARIANCE = {}
  * @returns
  */
 COVARIANCE.P = (array1, array2) => {
-  // A pair is skipped when either cell is empty, as in Excel
-  ;[array1, array2] = utils.withoutEmptyPairs(utils.flatten(array1), utils.flatten(array2))
+  const pairs = parsePairs(array1, array2)
 
-  array1 = utils.parseNumberArray(utils.flatten(array1))
-  array2 = utils.parseNumberArray(utils.flatten(array2))
-
-  if (utils.anyIsError(array1, array2)) {
-    return error.value
+  if (pairs instanceof Error) {
+    return pairs
   }
+
+  ;[array1, array2] = pairs
 
   const mean1 = jStat.mean(array1)
   const mean2 = jStat.mean(array2)
@@ -786,17 +805,15 @@ COVARIANCE.P = (array1, array2) => {
  * @returns
  */
 COVARIANCE.S = (array1, array2) => {
-  // A pair is skipped when either cell is empty, as in Excel
-  ;[array1, array2] = utils.withoutEmptyPairs(utils.flatten(array1), utils.flatten(array2))
+  const pairs = parsePairs(array1, array2)
 
-  array1 = utils.parseNumberArray(utils.flatten(array1))
-  array2 = utils.parseNumberArray(utils.flatten(array2))
-
-  if (utils.anyIsError(array1, array2)) {
-    return error.value
+  if (pairs instanceof Error) {
+    return pairs
   }
 
-  return jStat.covariance(array1, array2)
+  ;[array1, array2] = pairs
+
+  return array1.length < 2 ? error.div0 : jStat.covariance(array1, array2)
 }
 
 /**
@@ -1487,6 +1504,11 @@ export function KURT() {
 
   const mean = jStat.mean(range)
   const n = range.length
+  const deviation = jStat.stdev(range, true)
+
+  if (n < 4 || deviation === 0) {
+    return error.div0
+  }
 
   let sigma = 0
 
@@ -1494,7 +1516,7 @@ export function KURT() {
     sigma += Math.pow(range[i] - mean, 4)
   }
 
-  sigma = sigma / Math.pow(jStat.stdev(range, true), 4)
+  sigma = sigma / Math.pow(deviation, 4)
 
   return ((n * (n + 1)) / ((n - 1) * (n - 2) * (n - 3))) * sigma - (3 * (n - 1) * (n - 1)) / ((n - 2) * (n - 3))
 }
@@ -1985,15 +2007,13 @@ NORM.S.INV = (probability) => {
  * @returns
  */
 export function PEARSON(array1, array2) {
-  // A pair is skipped when either cell is empty, as in Excel
-  ;[array1, array2] = utils.withoutEmptyPairs(utils.flatten(array1), utils.flatten(array2))
+  const pairs = parsePairs(array1, array2)
 
-  array2 = utils.parseNumberArray(utils.flatten(array2))
-  array1 = utils.parseNumberArray(utils.flatten(array1))
-
-  if (utils.anyIsError(array2, array1)) {
-    return error.value
+  if (pairs instanceof Error) {
+    return pairs
   }
+
+  ;[array1, array2] = pairs
 
   const xmean = jStat.mean(array1)
   const ymean = jStat.mean(array2)
@@ -2007,6 +2027,10 @@ export function PEARSON(array1, array2) {
     num += (array1[i] - xmean) * (array2[i] - ymean)
     den1 += Math.pow(array1[i] - xmean, 2)
     den2 += Math.pow(array2[i] - ymean, 2)
+  }
+
+  if (den1 === 0 || den2 === 0) {
+    return error.div0
   }
 
   return num / Math.sqrt(den1 * den2)
@@ -2448,18 +2472,9 @@ export function ROW(reference, index) {
  * @returns
  */
 export function RSQ(known_y, known_x) {
-  // A pair is skipped when either cell is empty, as in Excel
-  ;[known_y, known_x] = utils.withoutEmptyPairs(utils.flatten(known_y), utils.flatten(known_x))
+  const correlation = PEARSON(known_y, known_x)
 
-  // no need to flatten here, PEARSON will take care of that
-  known_y = utils.parseNumberArray(utils.flatten(known_y))
-  known_x = utils.parseNumberArray(utils.flatten(known_x))
-
-  if (utils.anyIsError(known_y, known_x)) {
-    return error.value
-  }
-
-  return Math.pow(PEARSON(known_y, known_x), 2)
+  return correlation instanceof Error ? correlation : Math.pow(correlation, 2)
 }
 
 /**
@@ -2479,6 +2494,11 @@ export function SKEW() {
 
   const mean = jStat.mean(range)
   const n = range.length
+  const deviation = jStat.stdev(range, true)
+
+  if (n < 3 || deviation === 0) {
+    return error.div0
+  }
 
   let sigma = 0
 
@@ -2486,7 +2506,7 @@ export function SKEW() {
     sigma += Math.pow(range[i] - mean, 3)
   }
 
-  return (n * sigma) / ((n - 1) * (n - 2) * Math.pow(jStat.stdev(range, true), 3))
+  return (n * sigma) / ((n - 1) * (n - 2) * Math.pow(deviation, 3))
 }
 
 /**
@@ -2517,7 +2537,7 @@ SKEW.P = function () {
   m3 = m3 / n
   m2 = m2 / n
 
-  return m3 / Math.pow(m2, 3 / 2)
+  return n < 3 || m2 === 0 ? error.div0 : m3 / Math.pow(m2, 3 / 2)
 }
 
 /**
@@ -2530,15 +2550,13 @@ SKEW.P = function () {
  * @returns
  */
 export function SLOPE(known_y, known_x) {
-  // A pair is skipped when either cell is empty, as in Excel
-  ;[known_y, known_x] = utils.withoutEmptyPairs(utils.flatten(known_y), utils.flatten(known_x))
+  const pairs = parsePairs(known_y, known_x)
 
-  known_y = utils.parseNumberArray(utils.flatten(known_y))
-  known_x = utils.parseNumberArray(utils.flatten(known_x))
-
-  if (utils.anyIsError(known_y, known_x)) {
-    return error.value
+  if (pairs instanceof Error) {
+    return pairs
   }
+
+  ;[known_y, known_x] = pairs
 
   const xmean = jStat.mean(known_x)
   const ymean = jStat.mean(known_y)
@@ -2552,7 +2570,7 @@ export function SLOPE(known_y, known_x) {
     den += Math.pow(known_x[i] - xmean, 2)
   }
 
-  return num / den
+  return den === 0 ? error.div0 : num / den
 }
 
 /**
@@ -2679,15 +2697,13 @@ export function STDEVPA() {
  * @returns
  */
 export function STEYX(known_y, known_x) {
-  // A pair is skipped when either cell is empty, as in Excel
-  ;[known_y, known_x] = utils.withoutEmptyPairs(utils.flatten(known_y), utils.flatten(known_x))
+  const pairs = parsePairs(known_y, known_x)
 
-  known_y = utils.parseNumberArray(utils.flatten(known_y))
-  known_x = utils.parseNumberArray(utils.flatten(known_x))
-
-  if (utils.anyIsError(known_y, known_x)) {
-    return error.value
+  if (pairs instanceof Error) {
+    return pairs
   }
+
+  ;[known_y, known_x] = pairs
 
   const xmean = jStat.mean(known_x)
   const ymean = jStat.mean(known_y)
@@ -2701,6 +2717,10 @@ export function STEYX(known_y, known_x) {
     lft += Math.pow(known_y[i] - ymean, 2)
     num += (known_x[i] - xmean) * (known_y[i] - ymean)
     den += Math.pow(known_x[i] - xmean, 2)
+  }
+
+  if (n < 3 || den === 0) {
+    return error.div0
   }
 
   return Math.sqrt((lft - (num * num) / den) / (n - 2))

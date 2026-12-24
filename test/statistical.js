@@ -768,7 +768,7 @@ describe('Statistical', () => {
     const independentValues = [9, 7, 5, 3, 1]
     const depentendValues = [10, 6, 1, 5, 3]
     expect(statistical.PEARSON(independentValues, depentendValues)).to.approximately(0.6993786061802354, 1e-9)
-    depentendValues.push('invalid')
+    depentendValues[0] = 'invalid'
     expect(statistical.PEARSON(independentValues, depentendValues)).to.equal(error.value)
   })
 
@@ -975,7 +975,7 @@ describe('Statistical', () => {
     const y = [2, 3, 9, 1, 8, 7, 5]
     const x = [6, 5, 11, 7, 5, 4, 4]
     expect(statistical.RSQ(y, x)).to.approximately(0.05795019157088122, 1e-9)
-    x.push('invalid')
+    x[0] = 'invalid'
     expect(statistical.RSQ(y, x)).to.equal(error.value)
   })
 
@@ -993,7 +993,7 @@ describe('Statistical', () => {
     const data_y = [2, 3, 9, 1, 8, 7, 5]
     const data_x = [6, 5, 11, 7, 5, 4, 4]
     expect(statistical.SLOPE(data_y, data_x)).to.approximately(0.3055555555555556, 1e-9)
-    data_x.push('invalid')
+    data_x[0] = 'invalid'
     expect(statistical.SLOPE(data_y, data_x)).to.equal(error.value)
   })
 
@@ -1038,7 +1038,7 @@ describe('Statistical', () => {
     const data_y = [2, 3, 9, 1, 8, 7, 5]
     const data_x = [6, 5, 11, 7, 5, 4, 4]
     expect(statistical.STEYX(data_y, data_x)).to.approximately(3.305718950210041, 1e-9)
-    data_x.push('invalid')
+    data_x[0] = 'invalid'
     expect(statistical.STEYX(data_y, data_x)).to.equal(error.value)
   })
 
@@ -1181,5 +1181,38 @@ describe('Statistical', () => {
     expect(statistical.DEVSQ([0, null, 4])).to.equal(8)
     expect(statistical.CORREL([0, 1, undefined, 3], [2, 4, 99, 8])).to.approximately(1, 1e-12)
     expect(statistical.CORREL([1, 2, error.num], [3, 4, null])).to.equal(error.value)
+  })
+
+  it('returns errors for paired ranges that cannot be compared', () => {
+    const paired = [
+      statistical.CORREL,
+      statistical.PEARSON,
+      statistical.RSQ,
+      statistical.SLOPE,
+      statistical.STEYX,
+      statistical.COVARIANCE.P,
+      statistical.COVARIANCE.S
+    ]
+
+    paired.forEach((fn) => {
+      expect(fn([1, 2, 3], [1, 2, 3, 4])).to.equal(error.na)
+      expect(fn([1, 2, 3], null)).to.equal(error.value)
+      expect(fn([1, null], [null, 2])).to.equal(error.div0)
+    })
+
+    expect(statistical.COVARIANCE.P([5], [5])).to.equal(0)
+    expect(statistical.COVARIANCE.S([5], [5])).to.equal(error.div0)
+    expect(statistical.CORREL([1, 2, 3], [4, 4, 4])).to.equal(error.div0)
+    expect(statistical.RSQ([1, 2, 3], [4, 4, 4])).to.equal(error.div0)
+    expect(statistical.SLOPE([1, 2, 3], [4, 4, 4])).to.equal(error.div0)
+    expect(statistical.STEYX([1, 2, null], [3, 4, 5])).to.equal(error.div0)
+  })
+
+  it('returns #DIV/0! when too few values remain for KURT and SKEW', () => {
+    expect(statistical.KURT([1, 2, null, 4])).to.equal(error.div0)
+    expect(statistical.KURT([4, 4, 4, 4])).to.equal(error.div0)
+    expect(statistical.SKEW([1, null, 2])).to.equal(error.div0)
+    expect(statistical.SKEW([4, 4, 4])).to.equal(error.div0)
+    expect(statistical.SKEW.P([1, null, 2])).to.equal(error.div0)
   })
 })

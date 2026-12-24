@@ -1,68 +1,235 @@
 import * as error from './utils/error.js'
 import * as utils from './utils/common.js'
-import { dateToSerial, returnSerial } from './utils/date.js'
+import { serialFromLocalDate, toNumber, toStrictNumber } from './utils/convert.js'
+import { parseDateTimeText } from './utils/date-text.js'
+import { addMonths, days30E, endOfMonth, isEndOfMonth, yearFraction } from './utils/day-count.js'
+import { MAX_SERIAL, dateFromSerial, serialFromDate } from './utils/serial.js'
 
-const WEEK_STARTS = [
-  undefined,
-  0,
-  1,
-  undefined,
-  undefined,
-  undefined,
-  undefined,
-  undefined,
-  undefined,
-  undefined,
-  undefined,
-  undefined,
-  1,
-  2,
-  3,
-  4,
-  5,
-  6,
-  0
-]
-const WEEK_TYPES = [
-  [],
-  [1, 2, 3, 4, 5, 6, 7],
-  [7, 1, 2, 3, 4, 5, 6],
-  [6, 0, 1, 2, 3, 4, 5],
-  [],
-  [],
-  [],
-  [],
-  [],
-  [],
-  [],
-  [7, 1, 2, 3, 4, 5, 6],
-  [6, 7, 1, 2, 3, 4, 5],
-  [5, 6, 7, 1, 2, 3, 4],
-  [4, 5, 6, 7, 1, 2, 3],
-  [3, 4, 5, 6, 7, 1, 2],
-  [2, 3, 4, 5, 6, 7, 1],
-  [1, 2, 3, 4, 5, 6, 7]
-]
-const WEEKEND_TYPES = [
-  [],
-  [6, 0],
-  [0, 1],
-  [1, 2],
-  [2, 3],
-  [3, 4],
-  [4, 5],
-  [5, 6],
-  undefined,
-  undefined,
-  undefined,
-  [0, 0],
-  [1, 1],
-  [2, 2],
-  [3, 3],
-  [4, 4],
-  [5, 5],
-  [6, 6]
-]
+// First day of the week (0 = Sunday) by the return_type of WEEKDAY and WEEKNUM
+const WEEK_STARTS = { 1: 0, 2: 1, 11: 1, 12: 2, 13: 3, 14: 4, 15: 5, 16: 6, 17: 0 }
+
+function checkSerial(serial) {
+  return serial < 0 || serial >= MAX_SERIAL + 1 ? error.num : serial
+}
+
+function toDay(value) {
+  const serial = toNumber(value)
+
+  return serial instanceof Error ? serial : checkSerial(Math.floor(serial))
+}
+
+function toStrictDay(value) {
+  const serial = toStrictNumber(value)
+
+  return serial instanceof Error ? serial : checkSerial(Math.floor(serial))
+}
+
+// Seconds since midnight, an exact half second rounded to the even one
+function secondsOf(serial) {
+  const seconds = (serial - Math.floor(serial)) * 86400
+  const rounded = Math.round(seconds)
+
+  return rounded - seconds === 0.5 && rounded % 2 === 1 ? rounded - 1 : rounded
+}
+
+// The day of a serial number rounded to the second: 23:59:59.5 is the next day
+function toRoundedDay(value) {
+  const serial = toNumber(value)
+
+  if (serial instanceof Error) {
+    return serial
+  }
+
+  return serial < 0 ? error.num : checkSerial(Math.floor(serial) + (secondsOf(serial) === 86400 ? 1 : 0))
+}
+
+function toSecondsOfDay(value) {
+  const day = toRoundedDay(value)
+
+  return day instanceof Error ? day : secondsOf(toNumber(value)) % 86400
+}
+
+// Day of the week, 0 = Sunday; serial number 1 is a Sunday in Excel
+function dayOfWeek(serial) {
+  return (serial + 6) % 7
+}
+
+function isoWeek(day) {
+  const thursday = day - ((dayOfWeek(day) + 6) % 7) + 3
+
+  if (thursday < 1) {
+    return 52 // the last week of 1899
+  }
+
+  return Math.floor((thursday - serialFromDate(dateFromSerial(thursday)[0], 1, 1)) / 7) + 1
+}
+
+// Shared implementation of EDATE and EOMONTH; `adjust` takes and returns a [year, month, day]
+function moveMonths(start_date, months, adjust) {
+  const start = toStrictDay(start_date)
+  months = toStrictNumber(months)
+
+  const someError = utils.anyError(start, months)
+
+  if (someError) {
+    return someError
+  }
+
+  if (Math.abs(months) > 9999 * 12) {
+    return error.num
+  }
+
+  const [year, month, day] = adjust(addMonths(dateFromSerial(start), Math.trunc(months)))
+
+  return year < 1900 || year > 9999 ? error.num : serialFromDate(year, month, day)
+}
+
+// Reads a weekend code or mask as seven flags from Sunday to Saturday; omitted, it is Saturday and Sunday
+function parseWeekend(weekend = 1) {
+  if (typeof weekend === 'string') {
+    // the mask starts on Monday
+    return /^[01]{7}$/.test(weekend) ? [...(weekend[6] + weekend.slice(0, 6))].map((flag) => flag === '1') : error.value
+  }
+
+  const number = toNumber(weekend)
+
+  if (number instanceof Error) {
+    return number
+  }
+
+  const code = Math.trunc(number)
+
+  if (code >= 1 && code <= 7) {
+    return Array.from({ length: 7 }, (_, day) => day === (code + 5) % 7 || day === code - 1)
+  }
+
+  return code >= 11 && code <= 17 ? Array.from({ length: 7 }, (_, day) => day === code - 11) : error.num
+}
+
+// Holidays that do not fall on a weekend, each once
+function parseHolidays(holidays, isWeekend) {
+  const days = new Set()
+
+  for (const holiday of [holidays].flat(Infinity)) {
+    if (utils.isDefined(holiday)) {
+      const day = toStrictDay(holiday)
+
+      if (day instanceof Error) {
+        return day
+      }
+
+      if (!isWeekend[dayOfWeek(day)]) {
+        days.add(day)
+      }
+    }
+  }
+
+  return days
+}
+
+function countWorkdays(start, end, isWeekend, holidays) {
+  const holidayDays = parseHolidays(holidays, isWeekend)
+
+  if (holidayDays instanceof Error) {
+    return holidayDays
+  }
+
+  const first = Math.min(start, end)
+  const last = Math.max(start, end)
+  const weeks = Math.floor((last - first + 1) / 7)
+  let count = weeks * isWeekend.filter((flag) => !flag).length
+
+  for (let day = first + weeks * 7; day <= last; day++) {
+    if (!isWeekend[dayOfWeek(day)]) {
+      count++
+    }
+  }
+
+  for (const holiday of holidayDays) {
+    if (holiday >= first && holiday <= last) {
+      count--
+    }
+  }
+
+  return start <= end || count === 0 ? count : -count
+}
+
+// Shared implementation of WORKDAY and WORKDAY.INTL
+function moveWorkdays(start_date, days, weekend, holidays) {
+  const start = toStrictDay(start_date)
+  days = toStrictNumber(days)
+
+  const someError = utils.anyError(start, days)
+
+  if (someError) {
+    return someError
+  }
+
+  days = Math.floor(days)
+
+  // Excel looks at the weekend and the holidays only when there is a way to go
+  if (days === 0) {
+    return start
+  }
+
+  if (checkSerial(start + days) instanceof Error) {
+    return error.num
+  }
+
+  const isWeekend = weekend instanceof Error ? error.num : parseWeekend(weekend)
+
+  if (isWeekend instanceof Error) {
+    return isWeekend
+  }
+
+  const holidayDays = parseHolidays(holidays, isWeekend)
+
+  if (holidayDays instanceof Error) {
+    return holidayDays
+  }
+
+  const perWeek = isWeekend.filter((flag) => !flag).length
+
+  if (perWeek === 0) {
+    return error.value
+  }
+
+  const step = Math.sign(days)
+  const ahead = [...holidayDays].filter((day) => (day - start) * step > 0).sort((a, b) => (a - b) * step)
+  let passed = 0
+  let left = Math.abs(days)
+  let day = start
+
+  // whole weeks hold the same number of workdays, less the holidays
+  while (left > perWeek) {
+    const weeks = Math.floor((left - 1) / perWeek)
+    day += step * 7 * weeks
+    left -= weeks * perWeek
+
+    if (checkSerial(day) instanceof Error) {
+      return error.num
+    }
+
+    while (passed < ahead.length && (ahead[passed] - day) * step <= 0) {
+      passed++
+      left++
+    }
+  }
+
+  while (left > 0) {
+    day += step
+
+    if (checkSerial(day) instanceof Error) {
+      return error.num
+    }
+
+    if (!isWeekend[dayOfWeek(day)] && !holidayDays.has(day)) {
+      left--
+    }
+  }
+
+  return day
+}
 
 /**
  * Returns the serial number of a particular date.
@@ -75,23 +242,40 @@ const WEEKEND_TYPES = [
  * @returns
  */
 export function DATE(year, month, day) {
-  let result
-
-  year = utils.parseNumber(year)
-  month = utils.parseNumber(month)
-  day = utils.parseNumber(day)
-
-  if (utils.anyIsError(year, month, day)) {
-    result = error.value
-  } else {
-    result = new Date(year, month - 1, day)
-
-    if (result.getFullYear() < 0) {
-      result = error.num
-    }
+  if (arguments.length < 3) {
+    return error.value
   }
 
-  return returnSerial ? dateToSerial(result) : result
+  year = toNumber(year)
+  month = toNumber(month)
+  day = toNumber(day)
+
+  const someError = utils.anyError(year, month, day)
+
+  if (someError) {
+    return someError
+  }
+
+  year = Math.trunc(year)
+  month = Math.floor(month)
+  day = Math.floor(day)
+
+  if (year < 0 || year >= 10000 || month < -32767 || month >= 32767) {
+    return error.num
+  }
+
+  if (year < 1900) {
+    year += 1900
+  }
+
+  const monthYear = year + Math.floor((month - 1) / 12)
+
+  if (monthYear < 1900 || monthYear > 9999) {
+    return error.num
+  }
+
+  // Excel takes a day out of its range for the largest one
+  return checkSerial(serialFromDate(year, month, day < -32768 || day > 32767 ? 32767 : day))
 }
 
 /**
@@ -111,71 +295,46 @@ export function DATE(year, month, day) {
  * @returns
  */
 export function DATEDIF(start_date, end_date, unit) {
-  unit = unit.toUpperCase()
-  start_date = utils.parseDate(start_date)
-  end_date = utils.parseDate(end_date)
-
-  const start_date_year = start_date.getFullYear()
-  const start_date_month = start_date.getMonth()
-  const start_date_day = start_date.getDate()
-  const end_date_year = end_date.getFullYear()
-  const end_date_month = end_date.getMonth()
-  const end_date_day = end_date.getDate()
-
-  let result
-
-  switch (unit) {
-    case 'Y':
-      result = Math.floor(YEARFRAC(start_date, end_date))
-      break
-    case 'D':
-      result = DAYS(end_date, start_date)
-      break
-    case 'M':
-      result = end_date_month - start_date_month + 12 * (end_date_year - start_date_year)
-
-      if (end_date_day < start_date_day) {
-        result--
-      }
-
-      break
-    case 'MD':
-      if (start_date_day <= end_date_day) {
-        result = end_date_day - start_date_day
-      } else {
-        if (end_date_month === 0) {
-          start_date.setFullYear(end_date_year - 1)
-          start_date.setMonth(12)
-        } else {
-          start_date.setFullYear(end_date_year)
-          start_date.setMonth(end_date_month - 1)
-        }
-
-        result = DAYS(end_date, start_date)
-      }
-
-      break
-    case 'YM':
-      result = end_date_month - start_date_month + 12 * (end_date_year - start_date_year)
-
-      if (end_date_day < start_date_day) {
-        result--
-      }
-
-      result = result % 12
-      break
-    case 'YD':
-      if (end_date_month > start_date_month || (end_date_month === start_date_month && end_date_day < start_date_day)) {
-        start_date.setFullYear(end_date_year)
-      } else {
-        start_date.setFullYear(end_date_year - 1)
-      }
-
-      result = DAYS(end_date, start_date)
-      break
+  if (arguments.length < 3) {
+    return error.value
   }
 
-  return result
+  const start = toDay(start_date)
+  const end = toDay(end_date)
+  const someError = utils.anyError(start, end, unit)
+
+  if (someError) {
+    return someError
+  }
+
+  if (start > end) {
+    return error.num
+  }
+
+  const [startYear, startMonth, startDay] = dateFromSerial(start)
+  const [endYear, endMonth, endDay] = dateFromSerial(end)
+  const months = (endYear - startYear) * 12 + endMonth - startMonth - (endDay < startDay ? 1 : 0)
+
+  switch (String(unit).toUpperCase()) {
+    case 'Y':
+      return Math.floor(months / 12)
+    case 'M':
+      return months
+    case 'D':
+      return end - start
+    case 'MD':
+      return endDay >= startDay ? endDay - startDay : end - serialFromDate(endYear, endMonth - 1, startDay)
+    case 'YM':
+      return months % 12
+    case 'YD': {
+      // the end date is moved next to the start date, not the other way around
+      const follows = endMonth > startMonth || (endMonth === startMonth && endDay >= startDay)
+
+      return serialFromDate(follows ? startYear : startYear + 1, endMonth, endDay) - start
+    }
+    default:
+      return error.num
+  }
 }
 
 /**
@@ -187,19 +346,13 @@ export function DATEDIF(start_date, end_date, unit) {
  * @returns
  */
 export function DATEVALUE(date_text) {
-  if (typeof date_text !== 'string') {
-    return error.value
+  if (date_text instanceof Error) {
+    return date_text
   }
 
-  const date = Date.parse(date_text)
+  const parts = typeof date_text === 'string' ? parseDateTimeText(date_text) : undefined
 
-  if (isNaN(date)) {
-    return error.value
-  }
-
-  const dateValue = new Date(date_text)
-
-  return returnSerial ? dateToSerial(dateValue) : dateValue
+  return parts ? parts[0] : error.value
 }
 
 /**
@@ -211,20 +364,9 @@ export function DATEVALUE(date_text) {
  * @returns
  */
 export function DAY(serial_number) {
-  const date = utils.parseDate(serial_number)
+  const day = arguments.length ? toRoundedDay(serial_number) : error.value
 
-  if (date instanceof Error) {
-    return date
-  }
-
-  return date.getDate()
-}
-
-function startOfDay(date) {
-  const newDate = new Date(date)
-  newDate.setHours(0, 0, 0, 0)
-
-  return newDate
+  return day instanceof Error ? day : dateFromSerial(day)[2]
 }
 
 /**
@@ -237,18 +379,14 @@ function startOfDay(date) {
  * @returns
  */
 export function DAYS(end_date, start_date) {
-  end_date = utils.parseDate(end_date)
-  start_date = utils.parseDate(start_date)
-
-  if (end_date instanceof Error) {
-    return end_date
+  if (arguments.length < 2) {
+    return error.value
   }
 
-  if (start_date instanceof Error) {
-    return start_date
-  }
+  const end = toDay(end_date)
+  const start = toDay(start_date)
 
-  return dateToSerial(startOfDay(end_date)) - dateToSerial(startOfDay(start_date))
+  return utils.anyError(end, start) || end - start
 }
 
 /**
@@ -262,47 +400,30 @@ export function DAYS(end_date, start_date) {
  * @returns
  */
 export function DAYS360(start_date, end_date, method) {
-  method = utils.parseBool(method || 'false')
-  start_date = utils.parseDate(start_date)
-  end_date = utils.parseDate(end_date)
-
-  if (start_date instanceof Error) {
-    return start_date
+  if (arguments.length < 2) {
+    return error.value
   }
 
-  if (end_date instanceof Error) {
-    return end_date
+  const start = toRoundedDay(start_date)
+  const end = toRoundedDay(end_date)
+  const isEuropean = utils.isDefined(method) ? utils.parseBool(method) : false
+  const someError = utils.anyError(start, end, isEuropean)
+
+  if (someError) {
+    return someError
   }
 
-  if (method instanceof Error) {
-    return method
+  const from = dateFromSerial(start)
+  const to = dateFromSerial(end)
+
+  if (isEuropean) {
+    return days30E(from, to)
   }
 
-  const sm = start_date.getMonth()
-  let em = end_date.getMonth()
-  let sd, ed
+  const startDay = isEndOfMonth(from) ? 30 : from[2]
+  const endDay = to[2] === 31 && startDay === 30 ? 30 : to[2]
 
-  if (method) {
-    sd = start_date.getDate() === 31 ? 30 : start_date.getDate()
-    ed = end_date.getDate() === 31 ? 30 : end_date.getDate()
-  } else {
-    const smd = new Date(start_date.getFullYear(), sm + 1, 0).getDate()
-    const emd = new Date(end_date.getFullYear(), em + 1, 0).getDate()
-    sd = start_date.getDate() === smd ? 30 : start_date.getDate()
-
-    if (end_date.getDate() === emd) {
-      if (sd < 30) {
-        em++
-        ed = 1
-      } else {
-        ed = 30
-      }
-    } else {
-      ed = end_date.getDate()
-    }
-  }
-
-  return 360 * (end_date.getFullYear() - start_date.getFullYear()) + 30 * (em - sm) + (ed - sd)
+  return 360 * (to[0] - from[0]) + 30 * (to[1] - from[1]) + endDay - startDay
 }
 
 /**
@@ -315,40 +436,11 @@ export function DAYS360(start_date, end_date, method) {
  * @returns
  */
 export function EDATE(start_date, months) {
-  start_date = utils.parseDate(start_date)
-
-  if (start_date instanceof Error) {
-    return start_date
-  }
-
-  if (isNaN(months)) {
+  if (arguments.length < 2) {
     return error.value
   }
 
-  // store the day and temporarily set to 1, which is safe
-  let storedDay = start_date.getDate()
-  start_date.setDate(1)
-
-  months = parseInt(months, 10)
-  start_date.setMonth(start_date.getMonth() + months)
-
-  let targetMonth = start_date.getMonth()
-
-  // if storedDay > 28 then we need to check end-of-month scenarios
-  if (storedDay > 28) {
-    let daysInTargetMonth = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][targetMonth]
-
-    // if target month is February, check for a leap year
-    let targetYear = start_date.getFullYear()
-    if (targetMonth === 1 && ((targetYear % 4 === 0 && targetYear % 100 !== 0) || targetYear % 400 === 0)) {
-      daysInTargetMonth = 29
-    }
-    storedDay = Math.min(storedDay, daysInTargetMonth)
-  }
-
-  start_date.setDate(storedDay)
-
-  return returnSerial ? dateToSerial(start_date) : start_date
+  return moveMonths(start_date, months, (date) => date)
 }
 
 /**
@@ -361,21 +453,11 @@ export function EDATE(start_date, months) {
  * @returns
  */
 export function EOMONTH(start_date, months) {
-  start_date = utils.parseDate(start_date)
-
-  if (start_date instanceof Error) {
-    return start_date
-  }
-
-  if (isNaN(months)) {
+  if (arguments.length < 2) {
     return error.value
   }
 
-  months = parseInt(months, 10)
-
-  const eoMonth = new Date(start_date.getFullYear(), start_date.getMonth() + months + 1, 0)
-
-  return returnSerial ? dateToSerial(eoMonth) : eoMonth
+  return moveMonths(start_date, months, endOfMonth)
 }
 
 /**
@@ -387,13 +469,9 @@ export function EOMONTH(start_date, months) {
  * @returns
  */
 export function HOUR(serial_number) {
-  serial_number = utils.parseDate(serial_number)
+  const seconds = arguments.length ? toSecondsOfDay(serial_number) : error.value
 
-  if (serial_number instanceof Error) {
-    return serial_number
-  }
-
-  return serial_number.getHours()
+  return seconds instanceof Error ? seconds : Math.floor(seconds / 3600)
 }
 
 /**
@@ -405,17 +483,9 @@ export function HOUR(serial_number) {
  * @returns
  */
 export function ISOWEEKNUM(date) {
-  date = utils.parseDate(date)
+  const day = arguments.length ? toDay(date) : error.value
 
-  if (date instanceof Error) {
-    return date
-  }
-
-  date = startOfDay(date)
-  date.setDate(date.getDate() + 4 - (date.getDay() || 7))
-  const yearStart = new Date(date.getFullYear(), 0, 1)
-
-  return Math.ceil(((date - yearStart) / 86400000 + 1) / 7)
+  return day instanceof Error ? day : isoWeek(day)
 }
 
 /**
@@ -427,13 +497,9 @@ export function ISOWEEKNUM(date) {
  * @returns
  */
 export function MINUTE(serial_number) {
-  serial_number = utils.parseDate(serial_number)
+  const seconds = arguments.length ? toSecondsOfDay(serial_number) : error.value
 
-  if (serial_number instanceof Error) {
-    return serial_number
-  }
-
-  return serial_number.getMinutes()
+  return seconds instanceof Error ? seconds : Math.floor(seconds / 60) % 60
 }
 
 /**
@@ -445,13 +511,9 @@ export function MINUTE(serial_number) {
  * @returns
  */
 export function MONTH(serial_number) {
-  serial_number = utils.parseDate(serial_number)
+  const day = arguments.length ? toRoundedDay(serial_number) : error.value
 
-  if (serial_number instanceof Error) {
-    return serial_number
-  }
-
-  return serial_number.getMonth() + 1
+  return day instanceof Error ? day : dateFromSerial(day)[1]
 }
 
 /**
@@ -465,7 +527,14 @@ export function MONTH(serial_number) {
  * @returns
  */
 export function NETWORKDAYS(start_date, end_date, holidays) {
-  return NETWORKDAYS.INTL(start_date, end_date, 1, holidays)
+  if (arguments.length < 2) {
+    return error.value
+  }
+
+  const start = toStrictDay(start_date)
+  const end = toStrictDay(end_date)
+
+  return utils.anyError(start, end) || countWorkdays(start, end, parseWeekend(), holidays)
 }
 
 /**
@@ -479,88 +548,22 @@ export function NETWORKDAYS(start_date, end_date, holidays) {
  * @param {*} [holidays] Optional. An optional set of one or more dates that are to be excluded from the working day calendar. holidays shall be a range of values that contain the dates, or an array constant of the serial values that represent those dates. The ordering of dates or serial values in holidays can be arbitrary.
  * @returns
  */
-NETWORKDAYS.INTL = (start_date, end_date, weekend, holidays) => {
-  start_date = utils.parseDate(start_date)
-
-  if (start_date instanceof Error) {
-    return start_date
-  }
-
-  end_date = utils.parseDate(end_date)
-
-  if (end_date instanceof Error) {
-    return end_date
-  }
-
-  let isMask = false
-  const maskDays = []
-  const maskIndex = [1, 2, 3, 4, 5, 6, 0]
-  const maskRegex = new RegExp('^[0|1]{7}$')
-
-  if (weekend === undefined) {
-    weekend = WEEKEND_TYPES[1]
-  } else if (typeof weekend === 'string' && maskRegex.test(weekend)) {
-    isMask = true
-    weekend = weekend.split('')
-
-    for (let i = 0; i < weekend.length; i++) {
-      if (weekend[i] === '1') {
-        maskDays.push(maskIndex[i])
-      }
-    }
-  } else {
-    weekend = WEEKEND_TYPES[weekend]
-  }
-
-  if (!(weekend instanceof Array)) {
+NETWORKDAYS.INTL = function (start_date, end_date, weekend, holidays) {
+  if (arguments.length < 2) {
     return error.value
   }
 
-  if (holidays === undefined) {
-    holidays = []
-  } else if (!(holidays instanceof Array)) {
-    holidays = [holidays]
+  // Excel reads the weekend before the dates and answers an error given for it with #VALUE!
+  const isWeekend = weekend instanceof Error ? error.value : parseWeekend(weekend)
+
+  if (isWeekend instanceof Error) {
+    return isWeekend
   }
 
-  for (let i = 0; i < holidays.length; i++) {
-    const h = utils.parseDate(holidays[i])
+  const start = toStrictDay(start_date)
+  const end = toStrictDay(end_date)
 
-    if (h instanceof Error) {
-      return h
-    }
-
-    holidays[i] = h
-  }
-
-  const days = Math.round((end_date - start_date) / (1000 * 60 * 60 * 24)) + 1
-  let total = days
-  const day = start_date
-
-  for (let i = 0; i < days; i++) {
-    const d = new Date().getTimezoneOffset() > 0 ? day.getUTCDay() : day.getDay()
-    let dec = isMask ? maskDays.includes(d) : d === weekend[0] || d === weekend[1]
-
-    for (let j = 0; j < holidays.length; j++) {
-      const holiday = holidays[j]
-
-      if (
-        holiday.getDate() === day.getDate() &&
-        holiday.getMonth() === day.getMonth() &&
-        holiday.getFullYear() === day.getFullYear()
-      ) {
-        dec = true
-        break
-      }
-    }
-
-    if (dec) {
-      total--
-    }
-
-    day.setDate(day.getDate() + 1)
-  }
-
-  return total
+  return utils.anyError(start, end) || countWorkdays(start, end, isWeekend, holidays)
 }
 
 /**
@@ -571,7 +574,7 @@ NETWORKDAYS.INTL = (start_date, end_date, weekend, holidays) => {
  * @returns
  */
 export function NOW() {
-  return returnSerial ? dateToSerial(new Date()) : new Date()
+  return serialFromLocalDate(new Date())
 }
 
 /**
@@ -583,13 +586,9 @@ export function NOW() {
  * @returns
  */
 export function SECOND(serial_number) {
-  serial_number = utils.parseDate(serial_number)
+  const seconds = arguments.length ? toSecondsOfDay(serial_number) : error.value
 
-  if (serial_number instanceof Error) {
-    return serial_number
-  }
-
-  return serial_number.getSeconds()
+  return seconds instanceof Error ? seconds : seconds % 60
 }
 
 /**
@@ -603,19 +602,26 @@ export function SECOND(serial_number) {
  * @returns
  */
 export function TIME(hour, minute, second) {
-  hour = utils.parseNumber(hour)
-  minute = utils.parseNumber(minute)
-  second = utils.parseNumber(second)
-
-  if (utils.anyIsError(hour, minute, second)) {
+  if (arguments.length < 3) {
     return error.value
   }
 
-  if (hour < 0 || minute < 0 || second < 0) {
+  const parts = [hour, minute, second].map(toNumber)
+  const someError = utils.anyError(...parts)
+
+  if (someError) {
+    return someError
+  }
+
+  const [hours, minutes, seconds] = parts.map(Math.floor)
+
+  if ([hours, minutes, seconds].some((part) => Math.abs(part) > 32767)) {
     return error.num
   }
 
-  return (3600 * hour + 60 * minute + second) / 86400
+  const total = hours * 3600 + minutes * 60 + seconds
+
+  return total < 0 ? error.num : (total % 86400) / 86400
 }
 
 /**
@@ -627,13 +633,13 @@ export function TIME(hour, minute, second) {
  * @returns
  */
 export function TIMEVALUE(time_text) {
-  time_text = utils.parseDate(time_text)
-
   if (time_text instanceof Error) {
     return time_text
   }
 
-  return (3600 * time_text.getHours() + 60 * time_text.getMinutes() + time_text.getSeconds()) / 86400
+  const parts = typeof time_text === 'string' ? parseDateTimeText(time_text) : undefined
+
+  return parts ? parts[1] % 1 : error.value
 }
 
 /**
@@ -644,8 +650,7 @@ export function TIMEVALUE(time_text) {
  * @returns
  */
 export function TODAY() {
-  const today = startOfDay(new Date())
-  return returnSerial ? dateToSerial(today) : today
+  return Math.floor(serialFromLocalDate(new Date()))
 }
 
 /**
@@ -658,19 +663,21 @@ export function TODAY() {
  * @returns
  */
 export function WEEKDAY(serial_number, return_type) {
-  serial_number = utils.parseDate(serial_number)
+  const day = arguments.length ? toRoundedDay(serial_number) : error.value
+  const type = return_type === undefined ? 1 : toNumber(return_type)
+  const someError = utils.anyError(day, type)
 
-  if (serial_number instanceof Error) {
-    return serial_number
+  if (someError) {
+    return someError
   }
 
-  if (return_type === undefined) {
-    return_type = 1
+  const start = WEEK_STARTS[Math.trunc(type)]
+
+  if (Math.trunc(type) === 3) {
+    return (dayOfWeek(day) + 6) % 7
   }
 
-  const day = serial_number.getDay()
-
-  return WEEK_TYPES[return_type][day]
+  return start === undefined ? error.num : ((dayOfWeek(day) - start + 7) % 7) + 1
 }
 
 /**
@@ -683,26 +690,27 @@ export function WEEKDAY(serial_number, return_type) {
  * @returns
  */
 export function WEEKNUM(serial_number, return_type) {
-  serial_number = utils.parseDate(serial_number)
+  const day = arguments.length ? toStrictDay(serial_number) : error.value
+  const type = return_type === undefined ? 1 : toStrictNumber(return_type)
+  const someError = utils.anyError(day, type)
 
-  if (serial_number instanceof Error) {
-    return serial_number
+  if (someError) {
+    return someError
   }
 
-  if (return_type === undefined) {
-    return_type = 1
+  if (Math.trunc(type) === 21) {
+    return isoWeek(day)
   }
 
-  if (return_type === 21) {
-    return ISOWEEKNUM(serial_number)
+  const start = WEEK_STARTS[Math.trunc(type)]
+
+  if (start === undefined) {
+    return error.num
   }
 
-  const week_start = WEEK_STARTS[return_type]
-  let jan = new Date(serial_number.getFullYear(), 0, 1)
-  const inc = jan.getDay() < week_start ? 1 : 0
-  jan -= Math.abs(jan.getDay() - week_start) * 24 * 60 * 60 * 1000
+  const newYear = serialFromDate(dateFromSerial(day)[0], 1, 1)
 
-  return Math.floor((serial_number - jan) / (1000 * 60 * 60 * 24) / 7 + 1) + inc
+  return Math.floor((day - newYear + ((dayOfWeek(newYear) - start + 7) % 7)) / 7) + 1
 }
 
 /**
@@ -716,7 +724,11 @@ export function WEEKNUM(serial_number, return_type) {
  * @returns
  */
 export function WORKDAY(start_date, days, holidays) {
-  return WORKDAY.INTL(start_date, days, 1, holidays)
+  if (arguments.length < 2) {
+    return error.value
+  }
+
+  return moveWorkdays(start_date, days, undefined, holidays)
 }
 
 /**
@@ -730,80 +742,12 @@ export function WORKDAY(start_date, days, holidays) {
  * @param {*} [holidays] Optional. An optional set of one or more dates that are to be excluded from the working day calendar. Holidays shall be a range of values that contain the dates, or an array constant of the serial values that represent those dates. The ordering of dates or serial values in holidays can be arbitrary.
  * @returns
  */
-WORKDAY.INTL = (start_date, days, weekend, holidays) => {
-  start_date = utils.parseDate(start_date)
-
-  if (start_date instanceof Error) {
-    return start_date
-  }
-
-  days = utils.parseNumber(days)
-
-  if (days instanceof Error) {
-    return days
-  }
-
-  if (weekend === undefined) {
-    weekend = WEEKEND_TYPES[1]
-  } else {
-    weekend = WEEKEND_TYPES[weekend]
-  }
-
-  if (!(weekend instanceof Array)) {
+WORKDAY.INTL = function (start_date, days, weekend, holidays) {
+  if (arguments.length < 2) {
     return error.value
   }
 
-  if (holidays === undefined) {
-    holidays = []
-  } else if (!(holidays instanceof Array)) {
-    holidays = [holidays]
-  }
-
-  for (let i = 0; i < holidays.length; i++) {
-    const h = utils.parseDate(holidays[i])
-
-    if (h instanceof Error) {
-      return h
-    }
-
-    holidays[i] = h
-  }
-
-  let d = 0
-
-  const sign = Math.sign(days)
-
-  while (d < days * sign) {
-    start_date.setDate(start_date.getDate() + sign)
-
-    const day = start_date.getDay()
-
-    if (day === weekend[0] || day === weekend[1]) {
-      continue
-    }
-
-    for (let j = 0; j < holidays.length; j++) {
-      const holiday = holidays[j]
-
-      if (
-        holiday.getDate() === start_date.getDate() &&
-        holiday.getMonth() === start_date.getMonth() &&
-        holiday.getFullYear() === start_date.getFullYear()
-      ) {
-        d--
-        break
-      }
-    }
-
-    d++
-  }
-
-  // EXCEL does not recognize dates before 1900.
-  if (start_date.getFullYear() < 1900) {
-    return error.value
-  }
-
-  return start_date
+  return moveWorkdays(start_date, days, weekend, holidays)
 }
 
 /**
@@ -815,22 +759,9 @@ WORKDAY.INTL = (start_date, days, weekend, holidays) => {
  * @returns
  */
 export function YEAR(serial_number) {
-  serial_number = utils.parseDate(serial_number)
+  const day = arguments.length ? toRoundedDay(serial_number) : error.value
 
-  if (serial_number instanceof Error) {
-    return serial_number
-  }
-
-  return serial_number.getFullYear()
-}
-
-function isLeapYear(year) {
-  return new Date(year, 1, 29).getMonth() === 1
-}
-
-// TODO : Use DAYS ?
-function daysBetween(start_date, end_date) {
-  return Math.ceil((end_date - start_date) / 1000 / 60 / 60 / 24)
+  return day instanceof Error ? day : dateFromSerial(day)[0]
 }
 
 /**
@@ -844,83 +775,22 @@ function daysBetween(start_date, end_date) {
  * @returns
  */
 export function YEARFRAC(start_date, end_date, basis) {
-  start_date = utils.parseDate(start_date)
-
-  if (start_date instanceof Error) {
-    return start_date
+  if (arguments.length < 2) {
+    return error.value
   }
 
-  end_date = utils.parseDate(end_date)
+  basis = basis === undefined ? 0 : toStrictNumber(basis)
 
-  if (end_date instanceof Error) {
-    return end_date
+  if (basis instanceof Error) {
+    return basis
   }
 
-  basis = basis || 0
-  let sd = start_date.getDate()
-  const sm = start_date.getMonth() + 1
-  const sy = start_date.getFullYear()
-  let ed = end_date.getDate()
-  const em = end_date.getMonth() + 1
-  const ey = end_date.getFullYear()
-
-  switch (basis) {
-    case 0:
-      // US (NASD) 30/360
-      if (sd === 31 && ed === 31) {
-        sd = 30
-        ed = 30
-      } else if (sd === 31) {
-        sd = 30
-      } else if (sd === 30 && ed === 31) {
-        ed = 30
-      }
-
-      return (ed + em * 30 + ey * 360 - (sd + sm * 30 + sy * 360)) / 360
-    case 1: {
-      // Actual/actual
-      const feb29Between = (date1, date2) => {
-        const year1 = date1.getFullYear()
-        const mar1year1 = new Date(year1, 2, 1)
-
-        if (isLeapYear(year1) && date1 < mar1year1 && date2 >= mar1year1) {
-          return true
-        }
-
-        const year2 = date2.getFullYear()
-        const mar1year2 = new Date(year2, 2, 1)
-
-        return isLeapYear(year2) && date2 >= mar1year2 && date1 < mar1year2
-      }
-
-      let ylength = 365
-
-      if (sy === ey || (sy + 1 === ey && (sm > em || (sm === em && sd >= ed)))) {
-        if ((sy === ey && isLeapYear(sy)) || feb29Between(start_date, end_date) || (em === 1 && ed === 29)) {
-          ylength = 366
-        }
-
-        return daysBetween(start_date, end_date) / ylength
-      }
-
-      const years = ey - sy + 1
-      const days = (new Date(ey + 1, 0, 1) - new Date(sy, 0, 1)) / 1000 / 60 / 60 / 24
-      const average = days / years
-
-      return daysBetween(start_date, end_date) / average
-    }
-
-    case 2:
-      // Actual/360
-
-      return daysBetween(start_date, end_date) / 360
-    case 3:
-      // Actual/365
-
-      return daysBetween(start_date, end_date) / 365
-    case 4:
-      // European 30/360
-
-      return (ed + em * 30 + ey * 360 - (sd + sm * 30 + sy * 360)) / 360
+  if (basis < 0 || basis >= 5) {
+    return error.num
   }
+
+  const first = toStrictDay(start_date)
+  const second = toStrictDay(end_date)
+
+  return utils.anyError(first, second) || yearFraction(first, second, Math.trunc(basis))
 }

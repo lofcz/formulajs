@@ -84,15 +84,12 @@ $ formulajs
 
 ### Date
 
-The functions `DATE, DATEVALUE, EDATE, EOMONT, NOW, TODAY`return plain JS Date instead of the serial Excel number.
-
-Copying composite formula directly from Excel into JS will not work out of the box:
+Dates are serial numbers, as in Excel: 1 is 1 January 1900. The date functions also take JS Dates and texts such as
+`2020-05-09`, `5/9/2020` or `9 May 2020`, in the English (United States) formats.
 
 ```
-= DATE(2020,5,9) - DATE(2020,5,8) // Formula.js: 86400000 / Excel: 1
+= DATE(2020,5,9) - DATE(2020,5,8) // 1
 ```
-
-It is not recommended to use `DATEVALUE` to parse string representing a date. Formula.js uses `new Date('YOUR STRING')` under the hood. There are better libraries to do this job (for example Moment.js)
 
 ## Migration guide
 

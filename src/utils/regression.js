@@ -106,6 +106,33 @@ function subtract(u, factor, v) {
 }
 
 /**
+ * Sum of the squares that columns leave of y, by Householder reflections in the form of LAPACK. For an exact fit it
+ * depends on the rounding of every step whether anything is left, and this order of steps finds a residual, and with it
+ * an F, for the same data as Excel.
+ */
+function squaredResidual(columns, y) {
+  const vectors = [...columns.map((column) => [...column]), [...y]]
+
+  columns.forEach((_, p) => {
+    const v = vectors[p]
+    const tail = v.slice(p)
+    const length = Math.sqrt(dot(tail, tail))
+    const beta = v[p] < 0 ? length : -length
+    const tau = (beta - v[p]) / beta
+    const scale = 1 / (v[p] - beta)
+    const reflector = v.map((value, i) => (i < p ? 0 : i === p ? 1 : value * scale))
+
+    for (const vector of vectors.slice(p + 1)) {
+      subtract(vector, tau * dot(reflector, vector), reflector)
+    }
+  })
+
+  const left = vectors[columns.length].slice(columns.length)
+
+  return dot(left, left)
+}
+
+/**
  * Least squares fit of y on the columns of X.
  * Returns coefficients m (k), intercept b, standard errors and statistics.
  */
@@ -187,9 +214,8 @@ export function leastSquares(y, X, useConst) {
   }
 
   const df = n - kEff - (useConst ? 1 : 0)
-  const left = df > 0 ? dot(residual, residual) : 0
-  // What rounding leaves of an exact fit is not a residual.
-  const ssresid = left > n * 1e-30 * dot(y, y) ? left : 0
+  const basis = order.map((j) => columns[j])
+  const ssresid = df > 0 ? squaredResidual(useConst ? [new Array(n).fill(1), ...basis] : basis, y) : 0
   const ssreg = dot(effects, effects)
   const sigma2 = df > 0 ? ssresid / df : 0
   const se = new Array(k).fill(0)

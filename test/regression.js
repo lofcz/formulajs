@@ -136,6 +136,17 @@ describe('Regression', () => {
     expect(table[1][0] / 455.478499142212).to.approximately(1, 1e-10)
   })
 
+  it('LINEST finds what rounding leaves of an exact fit where Excel does', () => {
+    const f = (y, x, useConst) => LINEST([y], x && [x], useConst, true)[3][0]
+
+    expect(f([1.1, 2.2, 3.3, 4.4])).to.be.above(1e29)
+    expect(f([0.3, 0.6, 0.9], [0.1, 0.2, 0.3])).to.be.above(1e29)
+    expect(f([2, 4, 6], undefined, false)).to.be.above(1e29)
+    expect(f([2, 4, 6])).to.equal(error.num)
+    expect(f([0.1, 0.2, 0.3])).to.equal(error.num)
+    expect(f([5, 5, 5])).to.equal(error.num)
+  })
+
   it('LINEST of a fit without residuals and of invalid data', () => {
     expectClose(LINEST([[1, 2]], [[1, 2]], true, true), [
       [1, 0],

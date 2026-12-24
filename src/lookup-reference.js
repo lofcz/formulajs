@@ -1,5 +1,3 @@
-import jStat from 'jstat'
-
 import * as error from './utils/error.js'
 import * as utils from './utils/common.js'
 import {
@@ -317,7 +315,7 @@ export function COLUMN(reference, index) {
     return undefined
   }
 
-  return jStat.col(reference, index)
+  return utils.toRows(reference).map((row) => [row[index]])
 }
 
 /**
@@ -341,7 +339,7 @@ export function COLUMNS(array) {
     return 0
   }
 
-  return jStat.cols(array)
+  return Array.isArray(array[0]) ? array[0].length : 1
 }
 
 /**
@@ -703,7 +701,7 @@ export function ROWS(array) {
     return 0
   }
 
-  return jStat.rows(array)
+  return array.length
 }
 
 /**

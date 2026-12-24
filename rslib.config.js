@@ -16,14 +16,13 @@ const node = (format, filename) => ({
   output: { target: 'node', distPath: `lib/${format}`, filename: { js: filename } }
 })
 
-// The browser bundles carry bessel and jstat inside, so that one script tag is enough.
 const browser = (id, filename, output) => ({
   id,
   format: 'umd',
   umdName: 'formulajs',
   banner,
   source: { entry: { formula: './src/index.js' } },
-  output: { target: 'web', autoExternal: false, distPath: 'lib/browser', filename: { js: filename }, ...output }
+  output: { target: 'web', distPath: 'lib/browser', filename: { js: filename }, ...output }
 })
 
 export default defineConfig({

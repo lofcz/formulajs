@@ -18,7 +18,7 @@ describe('Statistical', () => {
         [8, 16]
       ])
     ).to.approximately(4.5, 1e-9)
-    expect(statistical.AVEDEV([2, 'invalid'], [8, 16])).to.equal(error.value)
+    expect(statistical.AVEDEV([2, 'left out'], [8, 16])).to.approximately(4.888888888888889, 1e-12)
   })
 
   it('AVERAGE', () => {
@@ -182,6 +182,8 @@ describe('Statistical', () => {
         [[45.35], [17.56, 18.44], [16.09, 16.91]]
       )
     ).to.equal(error.na)
+    expect(statistical.CHISQ.TEST([1, error.div0], [error.na, 2])).to.equal(error.div0)
+    expect(statistical.CHISQ.TEST([undefined, 3], [1, 3])).to.equal(error.num)
   })
 
   it('CONFIDENCE', () => {
@@ -201,7 +203,14 @@ describe('Statistical', () => {
 
   it('CORREL', () => {
     expect(statistical.CORREL([3, 2, 4, 5, 6], [9, 7, 12, 15, 17])).to.approximately(0.9970544855015815, 1e-9)
-    expect(statistical.CORREL([3, 2, 4, 5, 6], [9, 7, 12, 'invalid', 17])).to.equal(error.value)
+    expect(statistical.CORREL([3, 2, 4, 5, 6], [9, 7, 12, 'left out', 17])).to.approximately(0.9984884737549667, 1e-12)
+    // the sizes are compared before texts are left out
+    expect(statistical.CORREL('5', [1, 2])).to.equal(error.na)
+    expect(statistical.CORREL(5, 5)).to.equal(error.div0)
+    // an element that a calculated array lacks: #NUM! in the first array, left out in the second one
+    expect(statistical.CORREL([undefined, 3, 5], [1, 3, 4])).to.equal(error.num)
+    expect(statistical.CORREL([1, 3, 4], [undefined, 3, 5])).to.equal(1)
+    expect(statistical.CORREL([1, 3, undefined], [1, error.na, 4])).to.equal(error.na)
   })
 
   it('COUNT', () => {
@@ -340,17 +349,17 @@ describe('Statistical', () => {
 
   it('COVARIANCE.P', () => {
     expect(statistical.COVARIANCE.P([3, 2, 4, 5, 6], [9, 7, 12, 15, 17])).to.approximately(5.2, 1e-9)
-    expect(statistical.COVARIANCE.P([3, 2, 4, 5, 6], [9, 'invalid', 12, 15, 17])).to.equal(error.value)
+    expect(statistical.COVARIANCE.P([3, 2, 4, 5, 6], [9, 'left out', 12, 15, 17])).to.approximately(3.375, 1e-12)
   })
 
   it('COVARIANCE.S', () => {
     expect(statistical.COVARIANCE.S([2, 4, 8], [5, 11, 12])).to.approximately(9.666666666666668, 1e-9)
-    expect(statistical.COVARIANCE.S([2, 4, 8], [5, 'invalid', 12])).to.equal(error.value)
+    expect(statistical.COVARIANCE.S([2, 4, 8], [5, 'left out', 12])).to.approximately(21, 1e-12)
   })
 
   it('DEVSQ', () => {
     expect(statistical.DEVSQ([4, 5, 8, 7, 11, 4, 3])).to.equal(48)
-    expect(statistical.DEVSQ([4, 5, 8, 7, 'invalid', 4, 3])).to.equal(error.value)
+    expect(statistical.DEVSQ([4, 5, 8, 7, 'left out', 4, 3])).to.approximately(18.833333333333332, 1e-12)
   })
 
   it('EXPON.DIST', () => {
@@ -399,16 +408,20 @@ describe('Statistical', () => {
     expect(statistical.F.TEST([1], [1])).to.equal(error.div0)
     expect(statistical.F.TEST([6, 7, 9, 15, 21], [20, 28, 31, 38, 40])).to.approximately(0.64831785, 1e-8)
     expect(statistical.F.TEST([4, 2, 5, 1, 3], [8, 3, 9, 0, 1])).to.approximately(0.09289494267216433, 1e-12)
+    expect(statistical.F.TEST([undefined, 3, 5, 7], [1, 3, 4, 8])).to.equal(error.num)
   })
 
   it('FISHER', () => {
     expect(statistical.FISHER(0.75)).to.approximately(0.9729550745276566, 1e-9)
     expect(statistical.FISHER('invalid')).to.equal(error.value)
+    expect(statistical.FISHER(1)).to.equal(error.num)
+    expect(statistical.FISHER(1e-20)).to.equal(1e-20)
   })
 
   it('FISHERINV', () => {
     expect(statistical.FISHERINV(0.9729550745276566)).to.approximately(0.75, 1e-9)
     expect(statistical.FISHERINV('invalid')).to.equal(error.value)
+    expect(statistical.FISHERINV(800)).to.equal(1)
   })
 
   it('FORECAST', () => {
@@ -439,6 +452,9 @@ describe('Statistical', () => {
       [4],
       [1]
     ])
+    expect(statistical.FREQUENCY([undefined, 3], [2])).to.equal(error.na)
+    // the bins end at a missing element
+    expect(statistical.FREQUENCY([1, 3, 5], [2, undefined, 6])).to.deep.equal([[1], [2]])
   })
 
   it('GAMMA', () => {
@@ -488,11 +504,15 @@ describe('Statistical', () => {
   it('GAUSS', () => {
     expect(statistical.GAUSS(2)).to.approximately(0.4772498680518208, 1e-9)
     expect(statistical.GAUSS('invalid')).to.equal(error.value)
+    expect(statistical.GAUSS(1e-16)).to.approximately(3.9894228040143277e-17, 1e-31)
   })
 
   it('GEOMEAN', () => {
     expect(statistical.GEOMEAN([4, 5, 8, 7, 11, 4, 3])).to.approximately(5.476986969656962, 1e-9)
-    expect(statistical.GEOMEAN([4, 5, 8, 7, 'invalid', 4, 3])).to.equal(error.value)
+    expect(statistical.GEOMEAN([4, 5, 8, 7, 'left out', 4, 3])).to.approximately(4.876031973957155, 1e-12)
+    expect(statistical.GEOMEAN(5)).to.equal(5)
+    expect(statistical.GEOMEAN(Array(1000).fill(1e300))).to.approximately(1e300, 1e287)
+    expect(statistical.GEOMEAN([4, 0])).to.equal(error.num)
   })
 
   describe('GROWTH', () => {
@@ -590,7 +610,8 @@ describe('Statistical', () => {
 
   it('HARMEAN', () => {
     expect(statistical.HARMEAN([4, 5, 8, 7, 11, 4, 3])).to.approximately(5.028375962061728, 1e-9)
-    expect(statistical.HARMEAN([4, 5, 8, 7, 'invalid', 4, 3])).to.equal(error.value)
+    expect(statistical.HARMEAN([4, 5, 8, 7, 'left out', 4, 3])).to.approximately(4.611161939615736, 1e-12)
+    expect(statistical.HARMEAN([4, 0])).to.equal(error.num)
   })
 
   it('HYPGEOM.DIST', () => {
@@ -608,7 +629,7 @@ describe('Statistical', () => {
 
   it('KURT', () => {
     expect(statistical.KURT([3, 4, 5, 2, 3, 4, 5, 6, 4, 7])).to.approximately(-0.15179963720841627, 1e-9)
-    expect(statistical.KURT([3, 4, 5, 2, 'invalid', 4, 5, 6, 4, 7])).to.equal(error.value)
+    expect(statistical.KURT([3, 4, 5, 2, 'left out', 4, 5, 6, 4, 7])).to.approximately(0.016826718789838, 1e-12)
   })
 
   describe('LARGE', () => {
@@ -807,8 +828,8 @@ describe('Statistical', () => {
     const independentValues = [9, 7, 5, 3, 1]
     const depentendValues = [10, 6, 1, 5, 3]
     expect(statistical.PEARSON(independentValues, depentendValues)).to.approximately(0.6993786061802354, 1e-9)
-    depentendValues[0] = 'invalid'
-    expect(statistical.PEARSON(independentValues, depentendValues)).to.equal(error.value)
+    depentendValues[0] = 'left out'
+    expect(statistical.PEARSON(independentValues, depentendValues)).to.approximately(0.291111254869791, 1e-12)
   })
 
   it('PERCENTILE.EXC', () => {
@@ -948,9 +969,11 @@ describe('Statistical', () => {
     const prob = [0.2, 0.3, 0.1, 0.4]
     expect(statistical.PROB(x, prob, 2)).to.approximately(0.1, 1e-9)
     expect(statistical.PROB(x, prob, 1, 3)).to.approximately(0.8, 1e-9)
-    expect(statistical.PROB(x, prob)).to.equal(0)
-    x.push('invalid')
-    expect(statistical.PROB(x, prob, 1, 3)).to.equal(error.value)
+    expect(statistical.PROB(x, prob)).to.equal(error.na)
+    expect(statistical.PROB(x, prob.slice(1), 1, 3)).to.equal(error.na)
+    expect(statistical.PROB(x, [0.2, 0.3, 0.1, 0.3], 1, 3)).to.equal(error.num)
+    expect(statistical.PROB(x, [0.2, 0.9, -0.5, 0.4], 1, 3)).to.equal(error.num)
+    expect(statistical.PROB(x, prob, 'invalid')).to.equal(error.value)
   })
 
   describe('QUARTILE.EXC', () => {
@@ -1064,26 +1087,26 @@ describe('Statistical', () => {
     const y = [2, 3, 9, 1, 8, 7, 5]
     const x = [6, 5, 11, 7, 5, 4, 4]
     expect(statistical.RSQ(y, x)).to.approximately(0.05795019157088122, 1e-9)
-    x[0] = 'invalid'
-    expect(statistical.RSQ(y, x)).to.equal(error.value)
+    x[0] = 'left out'
+    expect(statistical.RSQ(y, x)).to.approximately(0.07076023391812865, 1e-12)
   })
 
   it('SKEW', () => {
     expect(statistical.SKEW([3, 4, 5, 2, 3, 4, 5, 6, 4, 7])).to.approximately(0.3595430714067974, 1e-9)
-    expect(statistical.SKEW([3, 4, 5, 2, 3, 4, 5, 6, 'invalid', 7])).to.equal(error.value)
+    expect(statistical.SKEW([3, 4, 5, 2, 3, 4, 5, 6, 'left out', 7])).to.approximately(0.271052370871576, 1e-12)
   })
 
   it('SKEW.P', () => {
     expect(statistical.SKEW.P([3, 4, 5, 2, 3, 4, 5, 6, 4, 7])).to.approximately(0.303193339354144, 1e-9)
-    expect(statistical.SKEW.P([3, 4, 5, 'invalid', 3, 4, 5, 6, 4, 7])).to.equal(error.value)
+    expect(statistical.SKEW.P([3, 4, 5, 'left out', 3, 4, 5, 6, 4, 7])).to.approximately(0.545521833141966, 1e-12)
   })
 
   it('SLOPE', () => {
     const data_y = [2, 3, 9, 1, 8, 7, 5]
     const data_x = [6, 5, 11, 7, 5, 4, 4]
     expect(statistical.SLOPE(data_y, data_x)).to.approximately(0.3055555555555556, 1e-9)
-    data_x[0] = 'invalid'
-    expect(statistical.SLOPE(data_y, data_x)).to.equal(error.value)
+    data_x[0] = 'left out'
+    expect(statistical.SLOPE(data_y, data_x)).to.approximately(0.3055555555555556, 1e-12)
   })
 
   it('SMALL', () => {
@@ -1098,6 +1121,8 @@ describe('Statistical', () => {
     expect(statistical.STANDARDIZE(42, 40, 1.5)).to.approximately(1.3333333333333333, 1e-9)
     expect(statistical.STANDARDIZE(10, 10, 10)).to.equal(0)
     expect(statistical.STANDARDIZE(10, 10, 'invalid')).to.equal(error.value)
+    expect(statistical.STANDARDIZE(5, 0, 0)).to.equal(error.num)
+    expect(statistical.STANDARDIZE(5, 0, -1)).to.equal(error.num)
   })
 
   it('STDEV.P', () => {
@@ -1130,8 +1155,8 @@ describe('Statistical', () => {
     const data_y = [2, 3, 9, 1, 8, 7, 5]
     const data_x = [6, 5, 11, 7, 5, 4, 4]
     expect(statistical.STEYX(data_y, data_x)).to.approximately(3.305718950210041, 1e-9)
-    data_x[0] = 'invalid'
-    expect(statistical.STEYX(data_y, data_x)).to.equal(error.value)
+    data_x[0] = 'left out'
+    expect(statistical.STEYX(data_y, data_x)).to.approximately(3.3218552379991246, 1e-12)
   })
 
   it('T.DIST', () => {
@@ -1193,6 +1218,8 @@ describe('Statistical', () => {
     expect(statistical.T.TEST(first, first, 2, 1)).to.equal(error.div0)
     expect(statistical.T.TEST('invalid', second, 2, 2)).to.equal(error.div0)
     expect(statistical.T.TEST(first, second)).to.equal(error.na)
+    expect(statistical.T.TEST([1, 3, 4, 6], [2, undefined, 5, 8], 2, 1)).to.approximately(0.057190958417936755, 1e-15)
+    expect(statistical.T.TEST([1, 3, 4, 6], [2, undefined, 5, 8], 2, 2)).to.equal(error.num)
   })
 
   it('TREND', () => {
@@ -1205,7 +1232,10 @@ describe('Statistical', () => {
 
   it('TRIMMEAN', () => {
     expect(statistical.TRIMMEAN([4, 5, 6, 7, 2, 3, 4, 5, 1, 2, 3], 0.2)).to.approximately(3.7777777777777777, 1e-9)
-    expect(statistical.TRIMMEAN([4, 5, 6, 'invalid', 1, 2, 3], 0.2)).to.equal(error.value)
+    expect(statistical.TRIMMEAN([4, 5, 6, 'left out', 1, 2, 3], 0.2)).to.approximately(3.5, 1e-12)
+    expect(statistical.TRIMMEAN([1, 2, 3], 1)).to.equal(error.num)
+    expect(statistical.TRIMMEAN([1, 2, 3], -0.1)).to.equal(error.num)
+    expect(statistical.TRIMMEAN([4e-308, 0], 0)).to.equal(0)
   })
 
   it('VAR.P', () => {
@@ -1259,11 +1289,12 @@ describe('Statistical', () => {
     expect(statistical.Z.TEST(data, 4)).to.approximately(0.09057419685136381, 1e-9)
     expect(statistical.Z.TEST(data, 6)).to.approximately(0.86304338912953, 1e-9)
     expect(statistical.Z.TEST(data, 'invalid')).to.equal(error.value)
+    expect(statistical.Z.TEST([undefined, 3, 5], 2)).to.equal(error.na)
   })
 
   it('ignores empty cells in ranges', () => {
     const y = [10, 12, null, 15, 18, 21]
-    const x = [1, 2, 3, undefined, 5, 6]
+    const x = [1, 2, 3, null, 5, 6]
 
     // A pair with an empty cell is left out: the results are those of [10, 12, 18, 21] and [1, 2, 5, 6]
     expect(statistical.CORREL(x, y)).to.approximately(0.9975694083904585, 1e-12)
@@ -1275,7 +1306,7 @@ describe('Statistical', () => {
     expect(statistical.COVARIANCE.S(x, y)).to.approximately(12.166666666666666, 1e-12)
     expect(y).to.deep.equal([10, 12, null, 15, 18, 21])
 
-    const values = [3, null, 5, 7, undefined, 9]
+    const values = [3, null, 5, 7, null, 9]
 
     expect(statistical.DEVSQ(values)).to.approximately(20, 1e-12)
     expect(statistical.GEOMEAN(values)).to.approximately(5.544443371329424, 1e-12)
@@ -1287,8 +1318,8 @@ describe('Statistical', () => {
 
     // Zeros are values
     expect(statistical.DEVSQ([0, null, 4])).to.equal(8)
-    expect(statistical.CORREL([0, 1, undefined, 3], [2, 4, 99, 8])).to.approximately(1, 1e-12)
-    expect(statistical.CORREL([1, 2, error.num], [3, 4, null])).to.equal(error.value)
+    expect(statistical.CORREL([0, 1, null, 3], [2, 4, 99, 8])).to.approximately(1, 1e-12)
+    expect(statistical.CORREL([1, 2, error.num], [3, 4, null])).to.equal(error.num)
   })
 
   it('returns errors for paired ranges that cannot be compared', () => {

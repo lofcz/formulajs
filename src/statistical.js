@@ -1,7 +1,4 @@
-import jStat from 'jstat'
-
 import * as error from './utils/error.js'
-import * as mathTrig from './math-trig.js'
 import * as utils from './utils/common.js'
 import {
   aggregate,
@@ -32,6 +29,7 @@ import {
   betaQuantile,
   betaTails,
   binomialDensity,
+  erf,
   gammaFunction,
   gammaQuantile,
   gammaTails,
@@ -53,8 +51,9 @@ import {
   forecast,
   prepareSeries
 } from './utils/forecast-ets.js'
+import { deviations, numberPairs } from './utils/pairs.js'
 import { linest, predict } from './utils/regression.js'
-import { roundDecimals } from './utils/rounding.js'
+import { roundDecimals, to15Digits } from './utils/rounding.js'
 import { T } from './text.js'
 
 // The number of objects PERMUT and PERMUTATIONA take stays below this
@@ -74,23 +73,48 @@ function sampleVariance(numbers) {
   return numbers.reduce((sum, number) => sum + Math.pow(number - mean, 2), 0) / (numbers.length - 1)
 }
 
-// Pairs of numbers from two ranges of the same size; a pair with anything else in it is left out
-function numberPairs(array1, array2) {
-  const flat1 = [array1].flat(Infinity)
-  const flat2 = [array2].flat(Infinity)
+// Sums of the powers of the deviations from the mean, up to the fourth one
+function moments(numbers) {
+  const mean = meanOf(numbers)
+  const powers = [0, 0, 0, 0, 0]
 
-  if (flat1.length !== flat2.length) {
+  for (const number of numbers) {
+    const deviation = number - mean
+
+    powers[2] += deviation ** 2
+    powers[3] += deviation ** 3
+    powers[4] += deviation ** 4
+  }
+
+  return powers
+}
+
+/** Calculation on the pairs of two arrays; `least` is the number of pairs without which it is #DIV/0!. */
+function paired(array1, array2, least, calculate) {
+  if (array1 === undefined || array2 === undefined) {
     return error.na
   }
 
-  const pairs = flat1.map((value, i) => [value, flat2[i]])
-  const invalid = pairs.find(([first, second]) => first instanceof Error || second instanceof Error)
+  return aggregate(() => {
+    const pairs = numberPairs(array1, array2)
 
-  if (invalid) {
-    return utils.anyError(...invalid)
+    return pairs.length < least ? error.div0 : calculate(deviations(pairs), pairs)
+  })
+}
+
+// A calculated array may lack an element, which is not the same as an empty cell
+function complete(values, missing = error.num) {
+  for (const value of [values].flat(Infinity)) {
+    if (value instanceof Error) {
+      throw value
+    }
+
+    if (value === undefined) {
+      throw missing
+    }
   }
 
-  return pairs.filter(([first, second]) => typeof first === 'number' && typeof second === 'number')
+  return values
 }
 
 // Numbers of a single value given in place of a range: a logical value or an empty cell has none
@@ -183,37 +207,6 @@ function hypergeometricTail(successes, sample, populationSuccesses, population) 
 }
 
 /**
- * Reads two paired ranges as numbers, without the pairs that have an empty cell.
- *
- * @param {*} array1
- * @param {*} array2
- * @returns {[number[], number[]]|Error} #N/A for ranges of different lengths, #DIV/0! when no pair is left.
- */
-function parsePairs(array1, array2) {
-  if (!utils.isDefined(array1) || !utils.isDefined(array2)) {
-    return error.value
-  }
-
-  const flat1 = utils.flatten(array1)
-  const flat2 = utils.flatten(array2)
-
-  if (flat1.length !== flat2.length) {
-    return error.na
-  }
-
-  const [values1, values2] = utils.withoutEmptyPairs(flat1, flat2)
-
-  if (values1.length === 0) {
-    return error.div0
-  }
-
-  const numbers1 = utils.parseNumberArray(values1)
-  const numbers2 = utils.parseNumberArray(values2)
-
-  return utils.anyIsError(numbers1, numbers2) ? error.value : [numbers1, numbers2]
-}
-
-/**
  * Returns the average of the absolute deviations of data points from their mean.
  *
  * Category: Statistical
@@ -221,21 +214,18 @@ function parsePairs(array1, array2) {
  * @param {*} args number1, number2, ... Number1 is required, subsequent numbers are optional. 1 to 255 arguments for which you want the average of the absolute deviations. You can also use a single array or a reference to an array instead of arguments separated by commas.
  * @returns
  */
-export function AVEDEV() {
-  const flatArguments = utils.flatten(arguments)
-  const flatArgumentsDefined = flatArguments.filter(utils.isDefined)
+export function AVEDEV(...args) {
+  return aggregate(() => {
+    const numbers = collectNumbers(args)
 
-  if (flatArgumentsDefined.length === 0) {
-    return error.num
-  }
+    if (numbers.length === 0) {
+      return error.num
+    }
 
-  const range = utils.parseNumberArray(flatArgumentsDefined)
+    const mean = meanOf(numbers)
 
-  if (range instanceof Error) {
-    return range
-  }
-
-  return jStat.sum(jStat(range).subtract(jStat.mean(range)).abs()[0]) / range.length
+    return meanOf(numbers.map((number) => Math.abs(number - mean)))
+  })
 }
 
 /**
@@ -639,6 +629,15 @@ CHISQ.TEST = function (actual_range, expected_range) {
     return error.na
   }
 
+  const invalid = utils.catchError(() => {
+    complete(actual_range)
+    complete(expected_range)
+  })
+
+  if (invalid) {
+    return invalid
+  }
+
   const actual = utils.toRows(actual_range)
   const expected = utils.toRows(expected_range)
   const rows = actual.length
@@ -840,28 +839,7 @@ export const COVARIANCE = {}
  * @param {*} array2 The second value range of integers.
  * @returns
  */
-COVARIANCE.P = (array1, array2) => {
-  const pairs = parsePairs(array1, array2)
-
-  if (pairs instanceof Error) {
-    return pairs
-  }
-
-  ;[array1, array2] = pairs
-
-  const mean1 = jStat.mean(array1)
-  const mean2 = jStat.mean(array2)
-
-  let result = 0
-
-  const n = array1.length
-
-  for (let i = 0; i < n; i++) {
-    result += (array1[i] - mean1) * (array2[i] - mean2)
-  }
-
-  return result / n
-}
+COVARIANCE.P = (array1, array2) => paired(array1, array2, 1, ({ n, products }) => products / n)
 
 /**
  * Returns the sample covariance, the average of the products deviations for each data point pair in two data sets.
@@ -872,17 +850,7 @@ COVARIANCE.P = (array1, array2) => {
  * @param {*} array2 The second value range of integers.
  * @returns
  */
-COVARIANCE.S = (array1, array2) => {
-  const pairs = parsePairs(array1, array2)
-
-  if (pairs instanceof Error) {
-    return pairs
-  }
-
-  ;[array1, array2] = pairs
-
-  return array1.length < 2 ? error.div0 : jStat.covariance(array1, array2)
-}
+COVARIANCE.S = (array1, array2) => paired(array1, array2, 2, ({ n, products }) => products / (n - 1))
 
 /**
  * Returns the sum of squares of deviations.
@@ -892,22 +860,12 @@ COVARIANCE.S = (array1, array2) => {
  * @param {*} args number1, number2, ... Number1 is required, subsequent numbers are optional. 1 to 255 arguments for which you want to calculate the sum of squared deviations. You can also use a single array or a reference to an array instead of arguments separated by commas.
  * @returns
  */
-export function DEVSQ() {
-  const range = utils.parseNumberArray(utils.withoutEmpty(utils.flatten(arguments)))
+export function DEVSQ(...args) {
+  return aggregate(() => {
+    const numbers = collectNumbers(args)
 
-  if (range instanceof Error) {
-    return range
-  }
-
-  const mean = jStat.mean(range)
-
-  let result = 0
-
-  for (let i = 0; i < range.length; i++) {
-    result += Math.pow(range[i] - mean, 2)
-  }
-
-  return result
+    return numbers.length === 0 ? error.num : moments(numbers)[2]
+  })
 }
 
 export const EXPON = {}
@@ -1092,10 +1050,11 @@ F.TEST = function (array1, array2) {
     return error.na
   }
 
-  array1 = utils.numbersIn(array1)
-  array2 = utils.numbersIn(array2)
+  const invalid = utils.catchError(() => {
+    array1 = utils.numbersIn(complete(array1))
+    array2 = utils.numbersIn(complete(array2))
+  })
 
-  const invalid = utils.anyError(array1, array2)
   if (invalid) {
     return invalid
   }
@@ -1129,13 +1088,7 @@ F.TEST = function (array1, array2) {
  * @returns
  */
 export function FISHER(x) {
-  x = utils.parseNumber(x)
-
-  if (x instanceof Error) {
-    return x
-  }
-
-  return Math.log((1 + x) / (1 - x)) / 2
+  return aggregate(() => Math.atanh(numberOf(x)))
 }
 
 /**
@@ -1147,15 +1100,7 @@ export function FISHER(x) {
  * @returns
  */
 export function FISHERINV(y) {
-  y = utils.parseNumber(y)
-
-  if (y instanceof Error) {
-    return y
-  }
-
-  const e2y = Math.exp(2 * y)
-
-  return (e2y - 1) / (e2y + 1)
+  return aggregate(() => Math.tanh(numberOf(y)))
 }
 
 /**
@@ -1169,30 +1114,19 @@ export function FISHERINV(y) {
  * @returns
  */
 export function FORECAST(x, known_ys, known_xs) {
-  x = toNumber(x)
+  const target = toNumber(x)
 
-  const pairs = numberPairs(known_ys, known_xs)
-  const someError = utils.anyError(x, pairs)
-
-  if (someError) {
-    return someError
+  if (target instanceof Error) {
+    return target
   }
 
-  if (pairs.length === 0) {
-    return error.na
-  }
+  return paired(known_ys, known_xs, 0, ({ n, mean1, mean2, squares2, products }) => {
+    if (n === 0) {
+      return error.na
+    }
 
-  const yMean = meanOf(pairs.map(([y]) => y))
-  const xMean = meanOf(pairs.map(([, x]) => x))
-  let products = 0
-  let squares = 0
-
-  for (const [y, x] of pairs) {
-    products += (x - xMean) * (y - yMean)
-    squares += (x - xMean) ** 2
-  }
-
-  return squares === 0 ? error.div0 : yMean + (products / squares) * (x - xMean)
+    return squares2 === 0 ? error.div0 : mean1 + (products / squares2) * (target - mean2)
+  })
 }
 
 /**
@@ -1340,15 +1274,19 @@ export function FREQUENCY(data_array, bins_array) {
     return error.na
   }
 
-  const values = Array.isArray(data_array) ? utils.numbersIn(data_array) : singleNumber(data_array)
+  const values = Array.isArray(data_array)
+    ? utils.catchError(() => utils.numbersIn(complete(data_array, error.na)))
+    : singleNumber(data_array)
 
   if (values instanceof Error) {
     return values
   }
 
-  // An error among the bins is no bin
+  // An error among the bins is no bin, and the bins end where an element of a calculated array is missing
+  const allBins = [bins_array].flat(Infinity)
+  const end = allBins.indexOf(undefined)
   const bins = Array.isArray(bins_array)
-    ? bins_array.flat(Infinity).filter((bin) => typeof bin === 'number')
+    ? allBins.slice(0, end < 0 ? allBins.length : end).filter((bin) => typeof bin === 'number')
     : singleNumber(bins_array)
 
   // Without bins Excel still returns the two counts of a single one
@@ -1515,18 +1453,7 @@ GAMMALN.PRECISE = function (x) {
  * @returns
  */
 export function GAUSS(z) {
-  if (arguments.length < 1) {
-    return error.na
-  }
-
-  z = utils.parseNumber(z)
-
-  const invalid = utils.anyError(z)
-  if (invalid) {
-    return invalid
-  }
-
-  return normalCdf(z) - 0.5
+  return arguments.length < 1 ? error.na : aggregate(() => erf(numberOf(z) / Math.SQRT2) / 2)
 }
 
 /**
@@ -1537,14 +1464,31 @@ export function GAUSS(z) {
  * @param {*} args number1, number2, ... Number1 is required, subsequent numbers are optional. 1 to 255 arguments for which you want to calculate the mean. You can also use a single array or a reference to an array instead of arguments separated by commas.
  * @returns
  */
-export function GEOMEAN() {
-  const args = utils.parseNumberArray(utils.withoutEmpty(utils.flatten(arguments)))
+export function GEOMEAN(...args) {
+  return aggregate(() => {
+    const numbers = collectNumbers(args)
 
-  if (args instanceof Error) {
-    return args
-  }
+    if (numbers.length === 0 || numbers.some((number) => number <= 0)) {
+      return error.num
+    }
 
-  return jStat.geomean(args)
+    // The powers of two are kept apart, so that the product neither overflows nor vanishes
+    let product = 1
+    let exponent = 0
+
+    for (const number of numbers) {
+      product *= number
+
+      if (product > 1e150 || product < 1e-150) {
+        const shift = Math.floor(Math.log2(product))
+
+        product /= 2 ** shift
+        exponent += shift
+      }
+    }
+
+    return product ** (1 / numbers.length) * 2 ** (exponent / numbers.length)
+  })
 }
 
 /**
@@ -1580,22 +1524,16 @@ export function GROWTH(known_y, known_x, new_x, use_const) {
  * @param {*} args number1, number2, ... Number1 is required, subsequent numbers are optional. 1 to 255 arguments for which you want to calculate the mean. You can also use a single array or a reference to an array instead of arguments separated by commas.
  * @returns
  */
-export function HARMEAN() {
-  const range = utils.parseNumberArray(utils.withoutEmpty(utils.flatten(arguments)))
+export function HARMEAN(...args) {
+  return aggregate(() => {
+    const numbers = collectNumbers(args)
 
-  if (range instanceof Error) {
-    return range
-  }
+    if (numbers.length === 0 || numbers.some((number) => number <= 0)) {
+      return error.num
+    }
 
-  const n = range.length
-
-  let den = 0
-
-  for (let i = 0; i < n; i++) {
-    den += 1 / range[i]
-  }
-
-  return n / den
+    return numbers.length / numbers.reduce((total, number) => total + 1 / number, 0)
+  })
 }
 
 export const HYPGEOM = {}
@@ -1667,30 +1605,9 @@ HYPGEOM.DIST = function (sample_s, number_sample, population_s, number_pop, cumu
  * @returns
  */
 export function INTERCEPT(known_y, known_x) {
-  if (known_y === undefined || known_x === undefined) {
-    return error.na
-  }
-
-  const pairs = numberPairs(known_y, known_x)
-
-  if (pairs instanceof Error) {
-    return pairs
-  }
-
-  const ys = pairs.map(([y]) => y)
-  const xs = pairs.map(([, x]) => x)
-  const ymean = meanOf(ys)
-  const xmean = meanOf(xs)
-
-  let products = 0
-  let squares = 0
-
-  for (let i = 0; i < pairs.length; i++) {
-    products += (xs[i] - xmean) * (ys[i] - ymean)
-    squares += Math.pow(xs[i] - xmean, 2)
-  }
-
-  return squares === 0 ? error.div0 : ymean - (products / squares) * xmean
+  return paired(known_y, known_x, 1, ({ mean1, mean2, squares2, products }) =>
+    squares2 === 0 ? error.div0 : mean1 - (products / squares2) * mean2
+  )
 }
 
 /**
@@ -1701,30 +1618,20 @@ export function INTERCEPT(known_y, known_x) {
  * @param {*} args number1, number2, ... Number1 is required, subsequent numbers are optional. 1 to 255 arguments for which you want to calculate kurtosis. You can also use a single array or a reference to an array instead of arguments separated by commas.
  * @returns
  */
-export function KURT() {
-  const range = utils.parseNumberArray(utils.withoutEmpty(utils.flatten(arguments)))
+export function KURT(...args) {
+  return aggregate(() => {
+    const numbers = collectNumbers(args)
+    const n = numbers.length
+    const [, , second, , fourth] = moments(numbers)
 
-  if (range instanceof Error) {
-    return range
-  }
+    if (n < 4 || second === 0) {
+      return error.div0
+    }
 
-  const mean = jStat.mean(range)
-  const n = range.length
-  const deviation = jStat.stdev(range, true)
+    const excess = (n * (n + 1) * (n - 1) * fourth) / ((n - 2) * (n - 3) * second ** 2)
 
-  if (n < 4 || deviation === 0) {
-    return error.div0
-  }
-
-  let sigma = 0
-
-  for (let i = 0; i < n; i++) {
-    sigma += Math.pow(range[i] - mean, 4)
-  }
-
-  sigma = sigma / Math.pow(deviation, 4)
-
-  return ((n * (n + 1)) / ((n - 1) * (n - 2) * (n - 3))) * sigma - (3 * (n - 1) * (n - 1)) / ((n - 2) * (n - 3))
+    return excess - (3 * (n - 1) ** 2) / ((n - 2) * (n - 3))
+  })
 }
 
 /**
@@ -2114,33 +2021,18 @@ NORM.S.INV = function (probability) {
  * @returns
  */
 export function PEARSON(array1, array2) {
-  const pairs = parsePairs(array1, array2)
+  return paired(array1, array2, 1, ({ squares1, squares2, products }) => {
+    if (squares1 === 0 || squares2 === 0) {
+      return error.div0
+    }
 
-  if (pairs instanceof Error) {
-    return pairs
-  }
+    const product = squares1 * squares2
+    const scale =
+      Number.isFinite(product) && product > 0 ? Math.sqrt(product) : Math.sqrt(squares1) * Math.sqrt(squares2)
 
-  ;[array1, array2] = pairs
-
-  const xmean = jStat.mean(array1)
-  const ymean = jStat.mean(array2)
-  const n = array1.length
-
-  let num = 0
-  let den1 = 0
-  let den2 = 0
-
-  for (let i = 0; i < n; i++) {
-    num += (array1[i] - xmean) * (array2[i] - ymean)
-    den1 += Math.pow(array1[i] - xmean, 2)
-    den2 += Math.pow(array2[i] - ymean, 2)
-  }
-
-  if (den1 === 0 || den2 === 0) {
-    return error.div0
-  }
-
-  return num / Math.sqrt(den1 * den2)
+    // Rounding must not lead beyond the range of the coefficient
+    return Math.max(-1, Math.min(1, products / scale))
+  })
 }
 
 /**
@@ -2388,30 +2280,22 @@ POISSON.DIST = function (x, mean, cumulative) {
  * @returns
  */
 export function PROB(x_range, prob_range, lower_limit, upper_limit) {
-  if (lower_limit === undefined) {
-    return 0
+  if (x_range === undefined || prob_range === undefined || lower_limit === undefined) {
+    return error.na
   }
 
-  upper_limit = upper_limit === undefined ? lower_limit : upper_limit
+  return aggregate(() => {
+    const pairs = numberPairs(x_range, complete(prob_range))
+    const lower = numberOf(lower_limit)
+    const upper = upper_limit === undefined ? lower : numberOf(upper_limit)
+    const total = pairs.reduce((sum, [, probability]) => sum + probability, 0)
 
-  x_range = utils.parseNumberArray(utils.flatten(x_range))
-  prob_range = utils.parseNumberArray(utils.flatten(prob_range))
-  lower_limit = utils.parseNumber(lower_limit)
-  upper_limit = utils.parseNumber(upper_limit)
-
-  if (utils.anyIsError(x_range, prob_range, lower_limit, upper_limit)) {
-    return error.value
-  }
-
-  let result = 0
-
-  for (let i = 0; i < x_range.length; i++) {
-    if (x_range[i] >= lower_limit && x_range[i] <= upper_limit) {
-      result += prob_range[i]
+    if (pairs.some(([, probability]) => probability <= 0 || probability > 1) || to15Digits(total) !== 1) {
+      return error.num
     }
-  }
 
-  return result
+    return pairs.reduce((sum, [x, probability]) => (x >= lower && x <= upper ? sum + probability : sum), 0)
+  })
 }
 
 /**
@@ -2525,7 +2409,7 @@ export function ROW(reference, index) {
     return undefined
   }
 
-  return jStat.row(reference, index)
+  return reference[index]
 }
 
 /**
@@ -2551,28 +2435,18 @@ export function RSQ(known_y, known_x) {
  * @param {*} args number1, number2, ... Number1 is required, subsequent numbers are optional. 1 to 255 arguments for which you want to calculate skewness. You can also use a single array or a reference to an array instead of arguments separated by commas.
  * @returns
  */
-export function SKEW() {
-  const range = utils.parseNumberArray(utils.withoutEmpty(utils.flatten(arguments)))
+export function SKEW(...args) {
+  return aggregate(() => {
+    const numbers = collectNumbers(args)
+    const n = numbers.length
+    const [, , second, third] = moments(numbers)
 
-  if (range instanceof Error) {
-    return range
-  }
+    if (n < 3 || second === 0) {
+      return error.div0
+    }
 
-  const mean = jStat.mean(range)
-  const n = range.length
-  const deviation = jStat.stdev(range, true)
-
-  if (n < 3 || deviation === 0) {
-    return error.div0
-  }
-
-  let sigma = 0
-
-  for (let i = 0; i < n; i++) {
-    sigma += Math.pow(range[i] - mean, 3)
-  }
-
-  return (n * sigma) / ((n - 1) * (n - 2) * Math.pow(deviation, 3))
+    return (n * third) / ((n - 1) * (n - 2) * (second / (n - 1)) ** 1.5)
+  })
 }
 
 /**
@@ -2582,28 +2456,14 @@ export function SKEW() {
  *
  * @returns
  */
-SKEW.P = function () {
-  const range = utils.parseNumberArray(utils.withoutEmpty(utils.flatten(arguments)))
+SKEW.P = function (...args) {
+  return aggregate(() => {
+    const numbers = collectNumbers(args)
+    const n = numbers.length
+    const [, , second, third] = moments(numbers)
 
-  if (range instanceof Error) {
-    return range
-  }
-
-  const mean = jStat.mean(range)
-  const n = range.length
-
-  let m2 = 0
-  let m3 = 0
-
-  for (let i = 0; i < n; i++) {
-    m3 += Math.pow(range[i] - mean, 3)
-    m2 += Math.pow(range[i] - mean, 2)
-  }
-
-  m3 = m3 / n
-  m2 = m2 / n
-
-  return n < 3 || m2 === 0 ? error.div0 : m3 / Math.pow(m2, 3 / 2)
+    return n < 3 || second === 0 ? error.div0 : third / n / (second / n) ** 1.5
+  })
 }
 
 /**
@@ -2616,27 +2476,7 @@ SKEW.P = function () {
  * @returns
  */
 export function SLOPE(known_y, known_x) {
-  const pairs = parsePairs(known_y, known_x)
-
-  if (pairs instanceof Error) {
-    return pairs
-  }
-
-  ;[known_y, known_x] = pairs
-
-  const xmean = jStat.mean(known_x)
-  const ymean = jStat.mean(known_y)
-  const n = known_x.length
-
-  let num = 0
-  let den = 0
-
-  for (let i = 0; i < n; i++) {
-    num += (known_x[i] - xmean) * (known_y[i] - ymean)
-    den += Math.pow(known_x[i] - xmean, 2)
-  }
-
-  return den === 0 ? error.div0 : num / den
+  return paired(known_y, known_x, 1, ({ squares2, products }) => (squares2 === 0 ? error.div0 : products / squares2))
 }
 
 /**
@@ -2663,15 +2503,13 @@ export function SMALL(array, k) {
  * @returns
  */
 export function STANDARDIZE(x, mean, standard_dev) {
-  x = utils.parseNumber(x)
-  mean = utils.parseNumber(mean)
-  standard_dev = utils.parseNumber(standard_dev)
+  return aggregate(() => {
+    x = numberOf(x)
+    mean = numberOf(mean)
+    standard_dev = numberOf(standard_dev)
 
-  if (utils.anyIsError(x, mean, standard_dev)) {
-    return error.value
-  }
-
-  return (x - mean) / standard_dev
+    return standard_dev <= 0 ? error.num : (x - mean) / standard_dev
+  })
 }
 
 /**
@@ -2744,33 +2582,17 @@ export function STDEVPA(...args) {
  * @returns
  */
 export function STEYX(known_y, known_x) {
-  const pairs = parsePairs(known_y, known_x)
+  return paired(known_y, known_x, 3, ({ n, mean1, mean2, squares2, products }, pairs) => {
+    if (squares2 === 0) {
+      return error.div0
+    }
 
-  if (pairs instanceof Error) {
-    return pairs
-  }
+    // From the residuals, as the difference of the sums of squares loses the digits of a close fit
+    const slope = products / squares2
+    const left = pairs.reduce((total, [y, x]) => total + (y - mean1 - slope * (x - mean2)) ** 2, 0)
 
-  ;[known_y, known_x] = pairs
-
-  const xmean = jStat.mean(known_x)
-  const ymean = jStat.mean(known_y)
-  const n = known_x.length
-
-  let lft = 0
-  let num = 0
-  let den = 0
-
-  for (let i = 0; i < n; i++) {
-    lft += Math.pow(known_y[i] - ymean, 2)
-    num += (known_x[i] - xmean) * (known_y[i] - ymean)
-    den += Math.pow(known_x[i] - xmean, 2)
-  }
-
-  if (n < 3 || den === 0) {
-    return error.div0
-  }
-
-  return Math.sqrt((lft - (num * num) / den) / (n - 2))
+    return Math.sqrt(left / (n - 2))
+  })
 }
 
 /**
@@ -2951,7 +2773,7 @@ T.TEST = function (array1, array2, tails, type) {
   let t, deg_freedom
 
   if (type === 1) {
-    const pairs = numberPairs(array1, array2)
+    const pairs = utils.catchError(() => numberPairs(array1, array2))
 
     if (pairs instanceof Error) {
       return pairs
@@ -2967,10 +2789,11 @@ T.TEST = function (array1, array2, tails, type) {
     t = meanOf(differences) / Math.sqrt(sampleVariance(differences) / n)
     deg_freedom = n - 1
   } else {
-    array1 = utils.numbersIn(array1)
-    array2 = utils.numbersIn(array2)
+    const invalid = utils.catchError(() => {
+      array1 = utils.numbersIn(complete(array1))
+      array2 = utils.numbersIn(complete(array2))
+    })
 
-    const invalid = utils.anyError(array1, array2)
     if (invalid) {
       return invalid
     }
@@ -3026,24 +2849,24 @@ export function TREND(known_y, known_x, new_x, use_const) {
  * @returns
  */
 export function TRIMMEAN(range, percent) {
-  range = utils.parseNumberArray(utils.withoutEmpty(utils.flatten(range)))
-  percent = utils.parseNumber(percent)
-
-  if (utils.anyIsError(range, percent)) {
-    return error.value
+  if (range === undefined || percent === undefined) {
+    return error.na
   }
 
-  const trim = mathTrig.FLOOR(range.length * percent, 2) / 2
+  return aggregate(() => {
+    const numbers = rangeNumbers(range)
+    const share = numberOf(percent)
 
-  return jStat.mean(
-    utils.initial(
-      utils.rest(
-        range.sort((a, b) => a - b),
-        trim
-      ),
-      trim
-    )
-  )
+    if (numbers.length === 0 || share < 0 || share >= 1) {
+      return error.num
+    }
+
+    const trim = Math.floor(to15Digits(numbers.length * share) / 2)
+    const mean = meanOf(numbers.sort((a, b) => a - b).slice(trim, numbers.length - trim))
+
+    // A subnormal mean is 0 in Excel
+    return Math.abs(mean) < 2 ** -1022 ? 0 : mean
+  })
 }
 
 /**
@@ -3175,7 +2998,7 @@ Z.TEST = function (array, x, sigma) {
     return error.na
   }
 
-  array = utils.numbersIn(array)
+  array = utils.catchError(() => utils.numbersIn(complete(array, error.na)))
   x = utils.parseNumber(x)
   sigma = sigma === undefined ? sigma : utils.parseNumber(sigma)
 

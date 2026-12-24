@@ -300,7 +300,11 @@ export function ATAN2(x_num, y_num) {
     return anyError
   }
 
-  return Math.atan2(x_num, y_num)
+  if (x_num === 0 && y_num === 0) {
+    return error.div0
+  }
+
+  return Math.atan2(y_num, x_num)
 }
 
 /**

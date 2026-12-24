@@ -101,9 +101,13 @@ describe('Math & Trig', () => {
   })
 
   it('ATAN2', () => {
-    expect(mathTrig.ATAN2(undefined)).to.equal(0)
+    expect(mathTrig.ATAN2(undefined)).to.equal(error.div0)
+    expect(mathTrig.ATAN2(0, 0)).to.equal(error.div0)
     expect(mathTrig.ATAN2(error.na)).to.equal(error.na)
     expect(mathTrig.ATAN2(1, 1)).to.approximately(0.7853981633974483, 1e-9)
+    expect(mathTrig.ATAN2(1, 2)).to.approximately(1.1071487177940904, 1e-9)
+    expect(mathTrig.ATAN2(-1, 1)).to.approximately(2.356194490192345, 1e-9)
+    expect(mathTrig.ATAN2(1, 0)).to.equal(0)
     expect(mathTrig.ATAN2(1, 'invalid')).to.equal(error.value)
   })
 

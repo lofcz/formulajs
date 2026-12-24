@@ -1,8 +1,8 @@
-import bessel from 'bessel'
-
+import * as complex from './utils/complex.js'
 import * as error from './utils/error.js'
 import * as utils from './utils/common.js'
-import { toStrictNumber, toText } from './utils/convert.js'
+import { besselI, besselJ, besselK, besselY } from './utils/bessel.js'
+import { toNumber, toStrictNumber, toText } from './utils/convert.js'
 import { erf, erfc } from './utils/special-functions.js'
 import { convertUnit, resolveUnit } from './utils/units.js'
 
@@ -73,17 +73,99 @@ function formatBase(number, base, places) {
   return places < digits.length ? error.num : digits.padStart(places ?? 0, '0')
 }
 
-// { group, factor, name, scale } of a unit of CONVERT
-function parseUnit(unit) {
+function readNumber(value) {
+  const number = toStrictNumber(value)
+
+  if (number instanceof Error) {
+    throw number
+  }
+
+  return number
+}
+
+function readUnit(unit) {
   if (unit === undefined || unit instanceof Error) {
-    return unit || error.na
+    throw unit || error.na
   }
 
-  if (typeof unit === 'boolean') {
-    return error.value
+  if (typeof unit === 'boolean' || Array.isArray(unit)) {
+    throw error.value
   }
 
-  return (typeof unit === 'string' && resolveUnit(unit)) || error.na
+  return String(unit)
+}
+
+function bessel(calculate, x, n, isPositive) {
+  return utils.catchError(() => {
+    x = readNumber(x)
+    n = Math.trunc(readNumber(n))
+
+    if (n < 0 || (isPositive && x <= 0)) {
+      return error.num
+    }
+
+    const result = calculate(n, x)
+
+    return Number.isFinite(result) ? result : error.num
+  })
+}
+
+const MAX_BITS_NUMBER = 2 ** 48 - 1
+
+// The functions on bits take whole numbers of up to 48 bits
+function readBits(value) {
+  const number = toNumber(value)
+
+  if (number instanceof Error) {
+    throw number
+  }
+
+  if (number < 0 || number > MAX_BITS_NUMBER || !Number.isInteger(number)) {
+    throw error.num
+  }
+
+  return number
+}
+
+function combineBits(number1, number2, combine) {
+  return utils.catchError(() => Number(combine(BigInt(readBits(number1)), BigInt(readBits(number2)))))
+}
+
+function shiftBits(number, shift_amount, direction) {
+  return utils.catchError(() => {
+    number = readBits(number)
+    shift_amount = toNumber(shift_amount)
+
+    if (shift_amount instanceof Error) {
+      return shift_amount
+    }
+
+    shift_amount = Math.trunc(shift_amount)
+
+    if (Math.abs(shift_amount) > 53) {
+      return error.num
+    }
+
+    const result = Math.floor(number * 2 ** (direction * shift_amount))
+
+    return result > MAX_BITS_NUMBER ? error.num : result
+  })
+}
+
+function complexText(calculate) {
+  return utils.catchError(() => complex.formatComplex(calculate()))
+}
+
+// The first of the numbers of IMSUM and IMPRODUCT may not be left out. The others may, and an empty cell is 0.
+function complexNumbers(args) {
+  if (args[0] === undefined) {
+    throw args.length === 0 ? error.value : error.na
+  }
+
+  return args
+    .filter((arg) => arg !== undefined)
+    .flatMap((arg) => (Array.isArray(arg) ? arg.flat(Infinity).map((value) => value ?? null) : [arg]))
+    .map(complex.parseComplex)
 }
 
 /**
@@ -96,14 +178,7 @@ function parseUnit(unit) {
  * @returns
  */
 export function BESSELI(x, n) {
-  x = utils.parseNumber(x)
-  n = utils.parseNumber(n)
-
-  if (utils.anyIsError(x, n)) {
-    return error.value
-  }
-
-  return bessel.besseli(x, n)
+  return bessel(besselI, x, n)
 }
 
 /**
@@ -116,14 +191,7 @@ export function BESSELI(x, n) {
  * @returns
  */
 export function BESSELJ(x, n) {
-  x = utils.parseNumber(x)
-  n = utils.parseNumber(n)
-
-  if (utils.anyIsError(x, n)) {
-    return error.value
-  }
-
-  return bessel.besselj(x, n)
+  return bessel(besselJ, x, n)
 }
 
 /**
@@ -136,14 +204,7 @@ export function BESSELJ(x, n) {
  * @returns
  */
 export function BESSELK(x, n) {
-  x = utils.parseNumber(x)
-  n = utils.parseNumber(n)
-
-  if (utils.anyIsError(x, n)) {
-    return error.value
-  }
-
-  return bessel.besselk(x, n)
+  return bessel(besselK, x, n, true)
 }
 
 /**
@@ -156,14 +217,7 @@ export function BESSELK(x, n) {
  * @returns
  */
 export function BESSELY(x, n) {
-  x = utils.parseNumber(x)
-  n = utils.parseNumber(n)
-
-  if (utils.anyIsError(x, n)) {
-    return error.value
-  }
-
-  return bessel.bessely(x, n)
+  return bessel(besselY, x, n, true)
 }
 
 /**
@@ -214,31 +268,7 @@ export function BIN2OCT(number, places) {
  * @returns
  */
 export function BITAND(number1, number2) {
-  // Return error if either number is a non-numeric value
-  number1 = utils.parseNumber(number1)
-  number2 = utils.parseNumber(number2)
-
-  if (utils.anyIsError(number1, number2)) {
-    return error.value
-  }
-
-  // Return error if either number is less than 0
-  if (number1 < 0 || number2 < 0) {
-    return error.num
-  }
-
-  // Return error if either number is a non-integer
-  if (Math.floor(number1) !== number1 || Math.floor(number2) !== number2) {
-    return error.num
-  }
-
-  // Return error if either number is greater than (2^48)-1
-  if (number1 > 281474976710655 || number2 > 281474976710655) {
-    return error.num
-  }
-
-  // Return bitwise AND of two numbers
-  return number1 & number2
+  return combineBits(number1, number2, (a, b) => a & b)
 }
 
 /**
@@ -251,35 +281,7 @@ export function BITAND(number1, number2) {
  * @returns
  */
 export function BITLSHIFT(number, shift_amount) {
-  number = utils.parseNumber(number)
-  shift_amount = utils.parseNumber(shift_amount)
-
-  if (utils.anyIsError(number, shift_amount)) {
-    return error.value
-  }
-
-  // Return error if number is less than 0
-  if (number < 0) {
-    return error.num
-  }
-
-  // Return error if number is a non-integer
-  if (Math.floor(number) !== number) {
-    return error.num
-  }
-
-  // Return error if number is greater than (2^48)-1
-  if (number > 281474976710655) {
-    return error.num
-  }
-
-  // Return error if the absolute value of shift is greater than 53
-  if (Math.abs(shift_amount) > 53) {
-    return error.num
-  }
-
-  // Return number shifted by shift bits to the left or to the right if shift is negative
-  return shift_amount >= 0 ? number << shift_amount : number >> -shift_amount
+  return shiftBits(number, shift_amount, 1)
 }
 
 /**
@@ -292,30 +294,7 @@ export function BITLSHIFT(number, shift_amount) {
  * @returns
  */
 export function BITOR(number1, number2) {
-  number1 = utils.parseNumber(number1)
-  number2 = utils.parseNumber(number2)
-
-  if (utils.anyIsError(number1, number2)) {
-    return error.value
-  }
-
-  // Return error if either number is less than 0
-  if (number1 < 0 || number2 < 0) {
-    return error.num
-  }
-
-  // Return error if either number is a non-integer
-  if (Math.floor(number1) !== number1 || Math.floor(number2) !== number2) {
-    return error.num
-  }
-
-  // Return error if either number is greater than (2^48)-1
-  if (number1 > 281474976710655 || number2 > 281474976710655) {
-    return error.num
-  }
-
-  // Return bitwise OR of two numbers
-  return number1 | number2
+  return combineBits(number1, number2, (a, b) => a | b)
 }
 
 /**
@@ -328,35 +307,7 @@ export function BITOR(number1, number2) {
  * @returns
  */
 export function BITRSHIFT(number, shift_amount) {
-  number = utils.parseNumber(number)
-  shift_amount = utils.parseNumber(shift_amount)
-
-  if (utils.anyIsError(number, shift_amount)) {
-    return error.value
-  }
-
-  // Return error if number is less than 0
-  if (number < 0) {
-    return error.num
-  }
-
-  // Return error if number is a non-integer
-  if (Math.floor(number) !== number) {
-    return error.num
-  }
-
-  // Return error if number is greater than (2^48)-1
-  if (number > 281474976710655) {
-    return error.num
-  }
-
-  // Return error if the absolute value of shift is greater than 53
-  if (Math.abs(shift_amount) > 53) {
-    return error.num
-  }
-
-  // Return number shifted by shift bits to the right or to the left if shift is negative
-  return shift_amount >= 0 ? number >> shift_amount : number << -shift_amount
+  return shiftBits(number, shift_amount, -1)
 }
 
 /**
@@ -369,30 +320,7 @@ export function BITRSHIFT(number, shift_amount) {
  * @returns
  */
 export function BITXOR(number1, number2) {
-  number1 = utils.parseNumber(number1)
-  number2 = utils.parseNumber(number2)
-
-  if (utils.anyIsError(number1, number2)) {
-    return error.value
-  }
-
-  // Return error if either number is less than 0
-  if (number1 < 0 || number2 < 0) {
-    return error.num
-  }
-
-  // Return error if either number is a non-integer
-  if (Math.floor(number1) !== number1 || Math.floor(number2) !== number2) {
-    return error.num
-  }
-
-  // Return error if either number is greater than (2^48)-1
-  if (number1 > 281474976710655 || number2 > 281474976710655) {
-    return error.num
-  }
-
-  // Return bitwise XOR of two numbers
-  return number1 ^ number2
+  return combineBits(number1, number2, (a, b) => a ^ b)
 }
 
 /**
@@ -406,34 +334,18 @@ export function BITXOR(number1, number2) {
  * @returns
  */
 export function COMPLEX(real_num, i_num, suffix) {
-  real_num = utils.parseNumber(real_num)
-  i_num = utils.parseNumber(i_num)
+  return complexText(() => {
+    // Excel reads the suffix first
+    if (suffix instanceof Error) {
+      throw suffix
+    }
 
-  if (utils.anyIsError(real_num, i_num)) {
-    return real_num
-  }
+    if (![undefined, null, '', 'i', 'j'].includes(suffix)) {
+      throw error.value
+    }
 
-  // Set suffix
-  suffix = suffix === undefined ? 'i' : suffix
-
-  // Return error if suffix is neither "i" nor "j"
-  if (suffix !== 'i' && suffix !== 'j') {
-    return error.value
-  }
-
-  const imaginary = i_num === 1 ? suffix : i_num === -1 ? '-' + suffix : i_num.toString() + suffix
-
-  // Return complex number
-  if (real_num === 0 && i_num === 0) {
-    return 0
-  } else if (real_num === 0) {
-    return imaginary
-  } else if (i_num === 0) {
-    return real_num.toString()
-  } else {
-    const sign = i_num > 0 ? '+' : ''
-    return real_num.toString() + sign + imaginary
-  }
+    return { re: readNumber(real_num), im: readNumber(i_num), suffix: suffix || 'i' }
+  })
 }
 
 /**
@@ -447,24 +359,23 @@ export function COMPLEX(real_num, i_num, suffix) {
  * @returns
  */
 export function CONVERT(number, from_unit, to_unit) {
-  number = toStrictNumber(number)
-  from_unit = parseUnit(from_unit)
-  to_unit = parseUnit(to_unit)
+  return utils.catchError(() => {
+    number = readNumber(number)
+    from_unit = readUnit(from_unit)
+    to_unit = readUnit(to_unit)
 
-  const invalid = utils.anyError(number, from_unit, to_unit)
-  if (invalid) {
-    return invalid
-  }
+    const from = resolveUnit(from_unit)
+    const to = resolveUnit(to_unit)
 
-  // Return error if units represent different quantities
-  if (from_unit.group !== to_unit.group) {
-    return error.na
-  }
+    if (!from || !to || from.group !== to.group) {
+      return error.na
+    }
 
-  const result = convertUnit(number, from_unit, to_unit)
+    const result = convertUnit(number, from, to)
 
-  // Excel returns 15 significant digits
-  return Number.isFinite(result) ? Number(result.toPrecision(15)) + 0 : error.num
+    // Excel returns 15 significant digits
+    return Number.isFinite(result) ? Number(result.toPrecision(15)) + 0 : error.num
+  })
 }
 
 /**
@@ -516,17 +427,12 @@ export function DEC2OCT(number, places) {
  * @returns
  */
 export function DELTA(number1, number2) {
-  // Set number2 to zero if undefined
-  number2 = number2 === undefined ? 0 : number2
-  number1 = utils.parseNumber(number1)
-  number2 = utils.parseNumber(number2)
+  return utils.catchError(() => {
+    // Excel reads the second number first
+    number2 = number2 === undefined ? 0 : readNumber(number2)
 
-  if (utils.anyIsError(number1, number2)) {
-    return error.value
-  }
-
-  // Return delta
-  return number1 === number2 ? 1 : 0
+    return readNumber(number1) === number2 ? 1 : 0
+  })
 }
 
 /**
@@ -539,28 +445,26 @@ export function DELTA(number1, number2) {
  * @returns
  */
 export function ERF(lower_limit, upper_limit) {
-  lower_limit = toStrictNumber(lower_limit)
-  upper_limit = upper_limit === undefined ? upper_limit : toStrictNumber(upper_limit)
+  return utils.catchError(() => {
+    lower_limit = readNumber(lower_limit)
 
-  const invalid = utils.anyError(lower_limit, upper_limit)
-  if (invalid) {
-    return invalid
-  }
+    if (arguments.length < 2) {
+      return erf(lower_limit)
+    }
 
-  if (upper_limit === undefined) {
-    return erf(lower_limit)
-  }
+    upper_limit = readNumber(upper_limit)
 
-  // Between two limits on the same side the difference of the complements keeps the digits
-  if (lower_limit > 1 && upper_limit > 1) {
-    return erfc(lower_limit) - erfc(upper_limit)
-  }
+    // Between two limits on the same side the difference of the complements keeps the digits
+    if (lower_limit > 1 && upper_limit > 1) {
+      return erfc(lower_limit) - erfc(upper_limit)
+    }
 
-  if (lower_limit < -1 && upper_limit < -1) {
-    return erfc(-upper_limit) - erfc(-lower_limit)
-  }
+    if (lower_limit < -1 && upper_limit < -1) {
+      return erfc(-upper_limit) - erfc(-lower_limit)
+    }
 
-  return erf(upper_limit) - erf(lower_limit)
+    return erf(upper_limit) - erf(lower_limit)
+  })
 }
 
 /**
@@ -611,15 +515,12 @@ ERFC.PRECISE = function (x) {
  * @returns
  */
 export function GESTEP(number, step) {
-  step = step || 0
-  number = utils.parseNumber(number)
+  return utils.catchError(() => {
+    // Excel reads the step first
+    step = step === undefined ? 0 : readNumber(step)
 
-  if (utils.anyIsError(step, number)) {
-    return number
-  }
-
-  // Return delta
-  return number >= step ? 1 : 0
+    return readNumber(number) >= step ? 1 : 0
+  })
 }
 
 /**
@@ -669,28 +570,12 @@ export function HEX2OCT(number, places) {
  * @returns
  */
 export function IMABS(inumber) {
-  // Lookup real and imaginary coefficients using exports.js [http://formulajs.org]
-  const x = IMREAL(inumber)
-  const y = IMAGINARY(inumber)
+  return utils.catchError(() => {
+    const { re, im } = complex.parseComplex(inumber)
+    const size = Math.hypot(re, im)
 
-  // Return error if either coefficient is not a number
-  if (utils.anyIsError(x, y)) {
-    return error.value
-  }
-
-  // Return absolute value of complex number
-  return Math.sqrt(Math.pow(x, 2) + Math.pow(y, 2))
-}
-
-// Index of the sign between the real and imaginary parts (not a leading sign, nor an exponent's)
-function complexSignIndex(inumber, sign) {
-  let index = inumber.indexOf(sign, 1)
-
-  while (index > 0 && (inumber.charAt(index - 1) === 'e' || inumber.charAt(index - 1) === 'E')) {
-    index = inumber.indexOf(sign, index + 1)
-  }
-
-  return index
+    return Number.isFinite(size) ? size : error.num
+  })
 }
 
 /**
@@ -702,57 +587,7 @@ function complexSignIndex(inumber, sign) {
  * @returns
  */
 export function IMAGINARY(inumber) {
-  if (inumber === undefined || inumber === true || inumber === false) {
-    return error.value
-  }
-
-  // Return 0 if inumber is equal to 0
-  if (inumber === 0 || inumber === '0') {
-    return 0
-  }
-
-  // Handle special cases
-  if (['i', 'j'].indexOf(inumber) >= 0) {
-    return 1
-  }
-
-  // Force string type
-  inumber = inumber + ''
-
-  // Normalize imaginary coefficient
-  inumber = inumber.replace('+i', '+1i').replace('-i', '-1i').replace('+j', '+1j').replace('-j', '-1j')
-
-  // Lookup sign
-  const plus = complexSignIndex(inumber, '+')
-  const minus = complexSignIndex(inumber, '-')
-
-  // Lookup imaginary unit
-  const last = inumber.substring(inumber.length - 1, inumber.length)
-  const unit = last === 'i' || last === 'j'
-
-  if (plus >= 0 || minus >= 0) {
-    // Return error if imaginary unit is neither i nor j
-    if (!unit) {
-      return error.num
-    }
-
-    // Return imaginary coefficient of complex number
-    if (plus >= 0) {
-      return isNaN(inumber.substring(0, plus)) || isNaN(inumber.substring(plus + 1, inumber.length - 1))
-        ? error.num
-        : Number(inumber.substring(plus + 1, inumber.length - 1))
-    } else {
-      return isNaN(inumber.substring(0, minus)) || isNaN(inumber.substring(minus + 1, inumber.length - 1))
-        ? error.num
-        : -Number(inumber.substring(minus + 1, inumber.length - 1))
-    }
-  } else {
-    if (unit) {
-      return isNaN(inumber.substring(0, inumber.length - 1)) ? error.num : inumber.substring(0, inumber.length - 1)
-    } else {
-      return isNaN(inumber) ? error.num : 0
-    }
-  }
+  return utils.catchError(() => complex.parseComplex(inumber).im)
 }
 
 /**
@@ -764,48 +599,11 @@ export function IMAGINARY(inumber) {
  * @returns
  */
 export function IMARGUMENT(inumber) {
-  // Lookup real and imaginary coefficients using exports.js [http://formulajs.org]
-  const x = IMREAL(inumber)
-  const y = IMAGINARY(inumber)
+  return utils.catchError(() => {
+    const { re, im } = complex.parseComplex(inumber)
 
-  // Return error if either coefficient is not a number
-  if (utils.anyIsError(x, y)) {
-    return error.value
-  }
-
-  // Return error if inumber is equal to zero
-  if (x === 0 && y === 0) {
-    return error.div0
-  }
-
-  // Return PI/2 if x is equal to zero and y is positive
-  if (x === 0 && y > 0) {
-    return Math.PI / 2
-  }
-
-  // Return -PI/2 if x is equal to zero and y is negative
-  if (x === 0 && y < 0) {
-    return -Math.PI / 2
-  }
-
-  // Return zero if x is negative and y is equal to zero
-  if (y === 0 && x > 0) {
-    return 0
-  }
-
-  // Return PI if x is negative and y is equal to zero
-  if (y === 0 && x < 0) {
-    return Math.PI
-  }
-
-  // Return argument of complex number
-  if (x > 0) {
-    return Math.atan(y / x)
-  } else if (x < 0 && y >= 0) {
-    return Math.atan(y / x) + Math.PI
-  } else {
-    return Math.atan(y / x) - Math.PI
-  }
+    return re === 0 && im === 0 ? error.div0 : Math.atan2(im, re)
+  })
 }
 
 /**
@@ -817,20 +615,11 @@ export function IMARGUMENT(inumber) {
  * @returns
  */
 export function IMCONJUGATE(inumber) {
-  // Lookup real and imaginary coefficients using exports.js [http://formulajs.org]
-  const x = IMREAL(inumber)
-  const y = IMAGINARY(inumber)
+  return complexText(() => {
+    const { re, im, suffix } = complex.parseComplex(inumber)
 
-  if (utils.anyIsError(x, y)) {
-    return error.value
-  }
-
-  // Lookup imaginary unit
-  let unit = inumber.substring(inumber.length - 1)
-  unit = unit === 'i' || unit === 'j' ? unit : 'i'
-
-  // Return conjugate of complex number
-  return y !== 0 ? COMPLEX(x, -y, unit) : inumber
+    return { re, im: -im, suffix }
+  })
 }
 
 /**
@@ -842,24 +631,7 @@ export function IMCONJUGATE(inumber) {
  * @returns
  */
 export function IMCOS(inumber) {
-  // Lookup real and imaginary coefficients using exports.js [http://formulajs.org]
-  const x = IMREAL(inumber)
-  const y = IMAGINARY(inumber)
-
-  if (utils.anyIsError(x, y)) {
-    return error.value
-  }
-
-  // Lookup imaginary unit
-  let unit = inumber.substring(inumber.length - 1)
-  unit = unit === 'i' || unit === 'j' ? unit : 'i'
-
-  // Return cosine of complex number
-  return COMPLEX(
-    (Math.cos(x) * (Math.exp(y) + Math.exp(-y))) / 2,
-    (-Math.sin(x) * (Math.exp(y) - Math.exp(-y))) / 2,
-    unit
-  )
+  return complexText(() => complex.cos(complex.parseComplex(inumber)))
 }
 
 /**
@@ -871,24 +643,7 @@ export function IMCOS(inumber) {
  * @returns
  */
 export function IMCOSH(inumber) {
-  // Lookup real and imaginary coefficients using exports.js [http://formulajs.org]
-  const x = IMREAL(inumber)
-  const y = IMAGINARY(inumber)
-
-  if (utils.anyIsError(x, y)) {
-    return error.value
-  }
-
-  // Lookup imaginary unit
-  let unit = inumber.substring(inumber.length - 1)
-  unit = unit === 'i' || unit === 'j' ? unit : 'i'
-
-  // Return hyperbolic cosine of complex number
-  return COMPLEX(
-    (Math.cos(y) * (Math.exp(x) + Math.exp(-x))) / 2,
-    (Math.sin(y) * (Math.exp(x) - Math.exp(-x))) / 2,
-    unit
-  )
+  return complexText(() => complex.cosh(complex.parseComplex(inumber)))
 }
 
 /**
@@ -900,16 +655,7 @@ export function IMCOSH(inumber) {
  * @returns
  */
 export function IMCOT(inumber) {
-  // Lookup real and imaginary coefficients using Formula.js [http://formulajs.org]
-  const x = IMREAL(inumber)
-  const y = IMAGINARY(inumber)
-
-  if (utils.anyIsError(x, y)) {
-    return error.value
-  }
-
-  // Return cotangent of complex number
-  return IMDIV(IMCOS(inumber), IMSIN(inumber))
+  return complexText(() => complex.divide(complex.ONE, complex.tan(complex.parseComplex(inumber))))
 }
 
 /**
@@ -922,35 +668,7 @@ export function IMCOT(inumber) {
  * @returns
  */
 export function IMDIV(inumber1, inumber2) {
-  // Lookup real and imaginary coefficients using Formula.js [http://formulajs.org]
-  const a = IMREAL(inumber1)
-  const b = IMAGINARY(inumber1)
-  const c = IMREAL(inumber2)
-  const d = IMAGINARY(inumber2)
-
-  if (utils.anyIsError(a, b, c, d)) {
-    return error.value
-  }
-
-  // Lookup imaginary unit
-  const unit1 = inumber1.substring(inumber1.length - 1)
-  const unit2 = inumber2.substring(inumber2.length - 1)
-  let unit = 'i'
-
-  if (unit1 === 'j') {
-    unit = 'j'
-  } else if (unit2 === 'j') {
-    unit = 'j'
-  }
-
-  // Return error if inumber2 is null
-  if (c === 0 && d === 0) {
-    return error.num
-  }
-
-  // Return exponential of complex number
-  const den = c * c + d * d
-  return COMPLEX((a * c + b * d) / den, (b * c - a * d) / den, unit)
+  return complexText(() => complex.divide(complex.parseComplex(inumber1), complex.parseComplex(inumber2)))
 }
 
 /**
@@ -962,21 +680,7 @@ export function IMDIV(inumber1, inumber2) {
  * @returns
  */
 export function IMEXP(inumber) {
-  // Lookup real and imaginary coefficients using Formula.js [http://formulajs.org]
-  const x = IMREAL(inumber)
-  const y = IMAGINARY(inumber)
-
-  if (utils.anyIsError(x, y)) {
-    return error.value
-  }
-
-  // Lookup imaginary unit
-  let unit = inumber.substring(inumber.length - 1)
-  unit = unit === 'i' || unit === 'j' ? unit : 'i'
-
-  // Return exponential of complex number
-  const e = Math.exp(x)
-  return COMPLEX(e * Math.cos(y), e * Math.sin(y), unit)
+  return complexText(() => complex.exp(complex.parseComplex(inumber)))
 }
 
 /**
@@ -988,20 +692,7 @@ export function IMEXP(inumber) {
  * @returns
  */
 export function IMLN(inumber) {
-  // Lookup real and imaginary coefficients using Formula.js [http://formulajs.org]
-  const x = IMREAL(inumber)
-  const y = IMAGINARY(inumber)
-
-  if (utils.anyIsError(x, y)) {
-    return error.value
-  }
-
-  // Lookup imaginary unit
-  let unit = inumber.substring(inumber.length - 1)
-  unit = unit === 'i' || unit === 'j' ? unit : 'i'
-
-  // Return exponential of complex number
-  return COMPLEX(Math.log(Math.sqrt(x * x + y * y)), Math.atan2(y, x), unit)
+  return complexText(() => complex.log(complex.parseComplex(inumber), 1))
 }
 
 /**
@@ -1013,20 +704,7 @@ export function IMLN(inumber) {
  * @returns
  */
 export function IMLOG10(inumber) {
-  // Lookup real and imaginary coefficients using Formula.js [http://formulajs.org]
-  const x = IMREAL(inumber)
-  const y = IMAGINARY(inumber)
-
-  if (utils.anyIsError(x, y)) {
-    return error.value
-  }
-
-  // Lookup imaginary unit
-  let unit = inumber.substring(inumber.length - 1)
-  unit = unit === 'i' || unit === 'j' ? unit : 'i'
-
-  // Return exponential of complex number
-  return COMPLEX(Math.log(Math.sqrt(x * x + y * y)) / Math.log(10), Math.atan2(y, x) / Math.log(10), unit)
+  return complexText(() => complex.log(complex.parseComplex(inumber), Math.LN10))
 }
 
 /**
@@ -1038,20 +716,7 @@ export function IMLOG10(inumber) {
  * @returns
  */
 export function IMLOG2(inumber) {
-  // Lookup real and imaginary coefficients using Formula.js [http://formulajs.org]
-  const x = IMREAL(inumber)
-  const y = IMAGINARY(inumber)
-
-  if (utils.anyIsError(x, y)) {
-    return error.value
-  }
-
-  // Lookup imaginary unit
-  let unit = inumber.substring(inumber.length - 1)
-  unit = unit === 'i' || unit === 'j' ? unit : 'i'
-
-  // Return exponential of complex number
-  return COMPLEX(Math.log(Math.sqrt(x * x + y * y)) / Math.log(2), Math.atan2(y, x) / Math.log(2), unit)
+  return complexText(() => complex.log(complex.parseComplex(inumber), Math.LN2))
 }
 
 /**
@@ -1064,26 +729,7 @@ export function IMLOG2(inumber) {
  * @returns
  */
 export function IMPOWER(inumber, number) {
-  number = utils.parseNumber(number)
-  const x = IMREAL(inumber)
-  const y = IMAGINARY(inumber)
-
-  if (utils.anyIsError(number, x, y)) {
-    return error.value
-  }
-
-  // Lookup imaginary unit
-  let unit = inumber.substring(inumber.length - 1)
-  unit = unit === 'i' || unit === 'j' ? unit : 'i'
-
-  // Calculate power of modulus
-  const p = Math.pow(IMABS(inumber), number)
-
-  // Calculate argument
-  const t = IMARGUMENT(inumber)
-
-  // Return exponential of complex number
-  return COMPLEX(p * Math.cos(number * t), p * Math.sin(number * t), unit)
+  return complexText(() => complex.power(complex.parseComplex(inumber), readNumber(number)))
 }
 
 /**
@@ -1094,32 +740,8 @@ export function IMPOWER(inumber, number) {
  * @param {*} args inumber1, [inumber2], … Inumber1 is required, subsequent inumbers are not. 1 to 255 complex numbers to multiply.
  * @returns
  */
-export function IMPRODUCT() {
-  // Initialize result
-  let result = arguments[0]
-
-  if (!arguments.length) {
-    return error.value
-  }
-
-  // Loop on all numbers
-  for (let i = 1; i < arguments.length; i++) {
-    // Lookup coefficients of two complex numbers
-    const a = IMREAL(result)
-    const b = IMAGINARY(result)
-    const c = IMREAL(arguments[i])
-    const d = IMAGINARY(arguments[i])
-
-    if (utils.anyIsError(a, b, c, d)) {
-      return error.value
-    }
-
-    // Complute product of two complex numbers
-    result = COMPLEX(a * c - b * d, a * d + b * c)
-  }
-
-  // Return product of complex numbers
-  return result
+export function IMPRODUCT(...args) {
+  return complexText(() => complexNumbers(args).reduce(complex.multiply))
 }
 
 /**
@@ -1131,54 +753,7 @@ export function IMPRODUCT() {
  * @returns
  */
 export function IMREAL(inumber) {
-  if (inumber === undefined || inumber === true || inumber === false) {
-    return error.value
-  }
-
-  // Return 0 if inumber is equal to 0
-  if (inumber === 0 || inumber === '0') {
-    return 0
-  }
-
-  // Handle special cases
-  if (['i', '+i', '1i', '+1i', '-i', '-1i', 'j', '+j', '1j', '+1j', '-j', '-1j'].indexOf(inumber) >= 0) {
-    return 0
-  }
-
-  // Force String type
-  inumber = inumber + ''
-
-  // Lookup sign
-  const plus = complexSignIndex(inumber, '+')
-  const minus = complexSignIndex(inumber, '-')
-
-  // Lookup imaginary unit
-  const last = inumber.substring(inumber.length - 1, inumber.length)
-  const unit = last === 'i' || last === 'j'
-
-  if (plus >= 0 || minus >= 0) {
-    // Return error if imaginary unit is neither i nor j
-    if (!unit) {
-      return error.num
-    }
-
-    // Return real coefficient of complex number
-    if (plus >= 0) {
-      return isNaN(inumber.substring(0, plus)) || isNaN(inumber.substring(plus + 1, inumber.length - 1))
-        ? error.num
-        : Number(inumber.substring(0, plus))
-    } else {
-      return isNaN(inumber.substring(0, minus)) || isNaN(inumber.substring(minus + 1, inumber.length - 1))
-        ? error.num
-        : Number(inumber.substring(0, minus))
-    }
-  } else {
-    if (unit) {
-      return isNaN(inumber.substring(0, inumber.length - 1)) ? error.num : 0
-    } else {
-      return isNaN(inumber) ? error.num : inumber
-    }
-  }
+  return utils.catchError(() => complex.parseComplex(inumber).re)
 }
 
 /**
@@ -1190,21 +765,7 @@ export function IMREAL(inumber) {
  * @returns
  */
 export function IMSEC(inumber) {
-  // Return error if inumber is a logical value
-  if (inumber === true || inumber === false) {
-    return error.value
-  }
-
-  // Lookup real and imaginary coefficients using Formula.js [http://formulajs.org]
-  const x = IMREAL(inumber)
-  const y = IMAGINARY(inumber)
-
-  if (utils.anyIsError(x, y)) {
-    return error.value
-  }
-
-  // Return secant of complex number
-  return IMDIV('1', IMCOS(inumber))
+  return complexText(() => complex.divide(complex.ONE, complex.cos(complex.parseComplex(inumber))))
 }
 
 /**
@@ -1216,16 +777,7 @@ export function IMSEC(inumber) {
  * @returns
  */
 export function IMSECH(inumber) {
-  // Lookup real and imaginary coefficients using Formula.js [http://formulajs.org]
-  const x = IMREAL(inumber)
-  const y = IMAGINARY(inumber)
-
-  if (utils.anyIsError(x, y)) {
-    return error.value
-  }
-
-  // Return hyperbolic secant of complex number
-  return IMDIV('1', IMCOSH(inumber))
+  return complexText(() => complex.divide(complex.ONE, complex.cosh(complex.parseComplex(inumber))))
 }
 
 /**
@@ -1237,24 +789,7 @@ export function IMSECH(inumber) {
  * @returns
  */
 export function IMSIN(inumber) {
-  // Lookup real and imaginary coefficients using Formula.js [http://formulajs.org]
-  const x = IMREAL(inumber)
-  const y = IMAGINARY(inumber)
-
-  if (utils.anyIsError(x, y)) {
-    return error.value
-  }
-
-  // Lookup imaginary unit
-  let unit = inumber.substring(inumber.length - 1)
-  unit = unit === 'i' || unit === 'j' ? unit : 'i'
-
-  // Return sine of complex number
-  return COMPLEX(
-    (Math.sin(x) * (Math.exp(y) + Math.exp(-y))) / 2,
-    (Math.cos(x) * (Math.exp(y) - Math.exp(-y))) / 2,
-    unit
-  )
+  return complexText(() => complex.sin(complex.parseComplex(inumber)))
 }
 
 /**
@@ -1266,24 +801,7 @@ export function IMSIN(inumber) {
  * @returns
  */
 export function IMSINH(inumber) {
-  // Lookup real and imaginary coefficients using Formula.js [http://formulajs.org]
-  const x = IMREAL(inumber)
-  const y = IMAGINARY(inumber)
-
-  if (utils.anyIsError(x, y)) {
-    return error.value
-  }
-
-  // Lookup imaginary unit
-  let unit = inumber.substring(inumber.length - 1)
-  unit = unit === 'i' || unit === 'j' ? unit : 'i'
-
-  // Return hyperbolic sine of complex number
-  return COMPLEX(
-    (Math.cos(y) * (Math.exp(x) - Math.exp(-x))) / 2,
-    (Math.sin(y) * (Math.exp(x) + Math.exp(-x))) / 2,
-    unit
-  )
+  return complexText(() => complex.sinh(complex.parseComplex(inumber)))
 }
 
 /**
@@ -1295,26 +813,7 @@ export function IMSINH(inumber) {
  * @returns
  */
 export function IMSQRT(inumber) {
-  // Lookup real and imaginary coefficients using Formula.js [http://formulajs.org]
-  const x = IMREAL(inumber)
-  const y = IMAGINARY(inumber)
-
-  if (utils.anyIsError(x, y)) {
-    return error.value
-  }
-
-  // Lookup imaginary unit
-  let unit = inumber.substring(inumber.length - 1)
-  unit = unit === 'i' || unit === 'j' ? unit : 'i'
-
-  // Calculate power of modulus
-  const s = Math.sqrt(IMABS(inumber))
-
-  // Calculate argument
-  const t = IMARGUMENT(inumber)
-
-  // Return exponential of complex number
-  return COMPLEX(s * Math.cos(t / 2), s * Math.sin(t / 2), unit)
+  return complexText(() => complex.sqrt(complex.parseComplex(inumber)))
 }
 
 /**
@@ -1326,22 +825,7 @@ export function IMSQRT(inumber) {
  * @returns
  */
 export function IMCSC(inumber) {
-  // Return error if inumber is a logical value
-  if (inumber === true || inumber === false) {
-    return error.value
-  }
-
-  // Lookup real and imaginary coefficients using Formula.js [http://formulajs.org]
-  const x = IMREAL(inumber)
-  const y = IMAGINARY(inumber)
-
-  // Return error if either coefficient is not a number
-  if (utils.anyIsError(x, y)) {
-    return error.num
-  }
-
-  // Return cosecant of complex number
-  return IMDIV('1', IMSIN(inumber))
+  return complexText(() => complex.divide(complex.ONE, complex.sin(complex.parseComplex(inumber))))
 }
 
 /**
@@ -1353,22 +837,7 @@ export function IMCSC(inumber) {
  * @returns
  */
 export function IMCSCH(inumber) {
-  // Return error if inumber is a logical value
-  if (inumber === true || inumber === false) {
-    return error.value
-  }
-
-  // Lookup real and imaginary coefficients using Formula.js [http://formulajs.org]
-  const x = IMREAL(inumber)
-  const y = IMAGINARY(inumber)
-
-  // Return error if either coefficient is not a number
-  if (utils.anyIsError(x, y)) {
-    return error.num
-  }
-
-  // Return hyperbolic cosecant of complex number
-  return IMDIV('1', IMSINH(inumber))
+  return complexText(() => complex.divide(complex.ONE, complex.sinh(complex.parseComplex(inumber))))
 }
 
 /**
@@ -1381,29 +850,7 @@ export function IMCSCH(inumber) {
  * @returns
  */
 export function IMSUB(inumber1, inumber2) {
-  // Lookup real and imaginary coefficients using Formula.js [http://formulajs.org]
-  const a = IMREAL(inumber1)
-  const b = IMAGINARY(inumber1)
-  const c = IMREAL(inumber2)
-  const d = IMAGINARY(inumber2)
-
-  if (utils.anyIsError(a, b, c, d)) {
-    return error.value
-  }
-
-  // Lookup imaginary unit
-  const unit1 = inumber1.substring(inumber1.length - 1)
-  const unit2 = inumber2.substring(inumber2.length - 1)
-  let unit = 'i'
-
-  if (unit1 === 'j') {
-    unit = 'j'
-  } else if (unit2 === 'j') {
-    unit = 'j'
-  }
-
-  // Return _ of two complex numbers
-  return COMPLEX(a - c, b - d, unit)
+  return complexText(() => complex.subtract(complex.parseComplex(inumber1), complex.parseComplex(inumber2)))
 }
 
 /**
@@ -1414,26 +861,8 @@ export function IMSUB(inumber1, inumber2) {
  * @param {*} args inumber1, [inumber2], ... Inumber1 is required, subsequent numbers are not. 1 to 255 complex numbers to add.
  * @returns
  */
-export function IMSUM() {
-  if (!arguments.length) {
-    return error.value
-  }
-
-  const args = utils.flatten(arguments)
-
-  let numberSum = 0
-  let imaginarySum = 0
-  for (const arg of args) {
-    const realPart = +IMREAL(arg)
-    const imaginaryPart = +IMAGINARY(arg)
-    if (utils.anyIsError(realPart, imaginaryPart)) {
-      return error.value
-    }
-    numberSum += realPart
-    imaginarySum += imaginaryPart
-  }
-
-  return COMPLEX(numberSum, imaginarySum, 'i')
+export function IMSUM(...args) {
+  return complexText(() => complexNumbers(args).reduce(complex.add))
 }
 
 /**
@@ -1445,21 +874,7 @@ export function IMSUM() {
  * @returns
  */
 export function IMTAN(inumber) {
-  // Return error if inumber is a logical value
-  if (inumber === true || inumber === false) {
-    return error.value
-  }
-
-  // Lookup real and imaginary coefficients using Formula.js [http://formulajs.org]
-  const x = IMREAL(inumber)
-  const y = IMAGINARY(inumber)
-
-  if (utils.anyIsError(x, y)) {
-    return error.value
-  }
-
-  // Return tangent of complex number
-  return IMDIV(IMSIN(inumber), IMCOS(inumber))
+  return complexText(() => complex.tan(complex.parseComplex(inumber)))
 }
 
 /**

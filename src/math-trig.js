@@ -3,6 +3,10 @@ import * as evalExpression from './utils/criteria-eval.js'
 import * as information from './information.js'
 import * as statistical from './statistical.js'
 import * as utils from './utils/common.js'
+import { toNumber, toStrictNumber, toText } from './utils/convert.js'
+
+const ROMAN_CHARACTERS = 'MDCLXVI'
+const ROMAN_VALUES = [1000, 500, 100, 50, 10, 5, 1]
 
 /**
  * Returns the absolute value of a number.
@@ -187,39 +191,23 @@ export function AGGREGATE(function_num, options, ref1, ref2) {
  * @returns
  */
 export function ARABIC(text) {
-  if (text === undefined || text === null) {
-    return 0
-  }
+  text = toText(text)
 
   if (text instanceof Error) {
     return text
   }
 
-  // Credits: Rafa? Kukawski
-  if (!/^M*(?:D?C{0,3}|C[MD])(?:L?X{0,3}|X[CL])(?:V?I{0,3}|I[XV])$/.test(text)) {
+  const numeral = text.trim().toUpperCase()
+
+  if (numeral.length > 255 || !/^-?[MDCLXVI]*$/.test(numeral)) {
     return error.value
   }
 
-  let r = 0
-  text.replace(/[MDLV]|C[MD]?|X[CL]?|I[XV]?/g, (i) => {
-    r += {
-      M: 1000,
-      CM: 900,
-      D: 500,
-      CD: 400,
-      C: 100,
-      XC: 90,
-      L: 50,
-      XL: 40,
-      X: 10,
-      IX: 9,
-      V: 5,
-      IV: 4,
-      I: 1
-    }[i]
-  })
+  const values = Array.from(numeral.replace('-', ''), (char) => ROMAN_VALUES[ROMAN_CHARACTERS.indexOf(char)])
+  // a smaller character before a larger one is subtracted
+  const total = values.reduce((sum, value, i) => sum + (value < values[i + 1] ? -value : value), 0)
 
-  return r
+  return numeral.startsWith('-') && total !== 0 ? -total : total
 }
 
 /**
@@ -719,7 +707,6 @@ export function EXP(number) {
   return number
 }
 
-const MEMOIZED_FACT = []
 /**
  * Returns the factorial of a number.
  *
@@ -729,23 +716,25 @@ const MEMOIZED_FACT = []
  * @returns
  */
 export function FACT(number) {
-  number = utils.parseNumber(number)
+  number = toNumber(number)
 
   if (number instanceof Error) {
     return number
   }
 
-  const n = Math.floor(number)
+  const n = Math.trunc(number)
 
-  if (n === 0 || n === 1) {
-    return 1
-  } else if (MEMOIZED_FACT[n] > 0) {
-    return MEMOIZED_FACT[n]
-  } else {
-    MEMOIZED_FACT[n] = FACT(n - 1) * n
-
-    return MEMOIZED_FACT[n]
+  if (number < 0 || n > 170) {
+    return error.num
   }
+
+  let result = 1
+
+  for (let i = 2; i <= n; i++) {
+    result *= i
+  }
+
+  return result
 }
 
 /**
@@ -1353,58 +1342,54 @@ export function RANDBETWEEN(bottom, top) {
  * Category: Math and trigonometry
  *
  * @param {*} number The Arabic numeral you want converted.
+ * @param {*} [form] Optional. How concise the numeral is, from 0 (default, the classic form) to 4.
  * @returns
  */
-export function ROMAN(number) {
-  number = utils.parseNumber(number)
+export function ROMAN(number, form = 0) {
+  number = toNumber(number)
 
-  if (number instanceof Error) {
-    return number
+  // TRUE is the classic form, FALSE the most concise one
+  const mode = typeof form === 'boolean' ? (form ? 0 : 4) : toNumber(form)
+  const someError = utils.anyError(number, mode)
+
+  if (someError) {
+    return someError
   }
 
-  // The MIT License
-  // Copyright (c) 2008 Steven Levithan
-  const digits = String(number).split('')
-  const key = [
-    '',
-    'C',
-    'CC',
-    'CCC',
-    'CD',
-    'D',
-    'DC',
-    'DCC',
-    'DCCC',
-    'CM',
-    '',
-    'X',
-    'XX',
-    'XXX',
-    'XL',
-    'L',
-    'LX',
-    'LXX',
-    'LXXX',
-    'XC',
-    '',
-    'I',
-    'II',
-    'III',
-    'IV',
-    'V',
-    'VI',
-    'VII',
-    'VIII',
-    'IX'
-  ]
+  let value = Math.floor(number)
   let roman = ''
-  let i = 3
 
-  while (i--) {
-    roman = (key[+digits.pop() + i * 10] || '') + roman
+  if (mode < 0 || mode >= 5 || value < 0 || value > 3999) {
+    return error.value
   }
 
-  return new Array(+digits.join('') + 1).join('M') + roman
+  const last = ROMAN_VALUES.length - 1
+
+  for (let i = 0; i <= last; i += 2) {
+    const digit = Math.floor(value / ROMAN_VALUES[i])
+
+    if (digit % 5 === 4) {
+      const larger = digit === 4 ? i - 1 : i - 2
+      let smaller = i
+
+      // a more concise form subtracts a smaller character where the rest allows it
+      for (
+        let step = 0;
+        step < Math.floor(mode) && smaller < last && ROMAN_VALUES[larger] - ROMAN_VALUES[smaller + 1] <= value;
+        step++
+      ) {
+        smaller++
+      }
+
+      roman += ROMAN_CHARACTERS[smaller] + ROMAN_CHARACTERS[larger]
+      value += ROMAN_VALUES[smaller] - ROMAN_VALUES[larger]
+    } else {
+      roman += (digit > 4 ? ROMAN_CHARACTERS[i - 1] : '') + ROMAN_CHARACTERS[i].repeat(digit % 5)
+      value %= ROMAN_VALUES[i]
+    }
+  }
+
+  return roman
 }
 
 /**
@@ -1553,19 +1538,25 @@ export function SECH(number) {
  * @returns
  */
 export function SERIESSUM(x, n, m, coefficients) {
-  x = utils.parseNumber(x)
-  n = utils.parseNumber(n)
-  m = utils.parseNumber(m)
-  coefficients = utils.parseNumberArray(coefficients)
+  x = toStrictNumber(x)
+  n = toStrictNumber(n)
+  m = toStrictNumber(m)
 
-  if (utils.anyIsError(x, n, m, coefficients)) {
-    return error.value
+  const list = [coefficients].flat(Infinity)
+  const someError = utils.anyError(x, n, m) || (coefficients === undefined ? error.na : undefined)
+
+  if (someError) {
+    return someError
   }
 
-  let result = coefficients[0] * Math.pow(x, n)
+  let result = 0
 
-  for (let i = 1; i < coefficients.length; i++) {
-    result += coefficients[i] * Math.pow(x, n + i * m)
+  for (let i = 0; i < list.length; i++) {
+    if (typeof list[i] !== 'number') {
+      return list[i] instanceof Error ? list[i] : error.value
+    }
+
+    result += list[i] * x ** (n + i * m)
   }
 
   return result

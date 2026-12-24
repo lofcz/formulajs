@@ -76,6 +76,11 @@ describe('Math & Trig', () => {
     expect(mathTrig.ARABIC(error.na)).to.equal(error.na)
     expect(mathTrig.ARABIC('X')).to.equal(10)
     expect(mathTrig.ARABIC('ABC')).to.equal(error.value)
+    expect(mathTrig.ARABIC(' mcmxcix ')).to.equal(1999)
+    expect(mathTrig.ARABIC('-XL')).to.equal(-40)
+    expect(mathTrig.ARABIC('MLMVLIV')).to.equal(1999)
+    expect(mathTrig.ARABIC('')).to.equal(0)
+    expect(mathTrig.ARABIC('M'.repeat(256))).to.equal(error.value)
   })
 
   it('ASIN', () => {
@@ -318,6 +323,11 @@ describe('Math & Trig', () => {
     expect(mathTrig.FACT(error.na)).to.equal(error.na)
     expect(mathTrig.FACT(6)).to.equal(720)
     expect(mathTrig.FACT('invalid')).to.equal(error.value)
+    expect(mathTrig.FACT(2.5)).to.equal(2)
+    expect(mathTrig.FACT(171)).to.equal(error.num)
+    expect(mathTrig.FACT(1000000)).to.equal(error.num)
+    expect(mathTrig.FACT(-1)).to.equal(error.num)
+    expect(mathTrig.FACT(-0.5)).to.equal(error.num)
   })
 
   it('FACTDOUBLE', () => {
@@ -749,6 +759,21 @@ describe('Math & Trig', () => {
     expect(mathTrig.ROMAN(10)).to.equal('X')
     expect(mathTrig.ROMAN(103)).to.equal('CIII')
     expect(mathTrig.ROMAN('invalid')).to.equal(error.value)
+    expect(mathTrig.ROMAN(0)).to.equal('')
+    expect(mathTrig.ROMAN(2.5)).to.equal('II')
+    expect(mathTrig.ROMAN(-1)).to.equal(error.value)
+    expect(mathTrig.ROMAN(1000000)).to.equal(error.value)
+    expect(mathTrig.ROMAN(499, 0)).to.equal('CDXCIX')
+    expect(mathTrig.ROMAN(499, 1)).to.equal('LDVLIV')
+    expect(mathTrig.ROMAN(499, 2)).to.equal('XDIX')
+    expect(mathTrig.ROMAN(499, 3)).to.equal('VDIV')
+    expect(mathTrig.ROMAN(499, 4)).to.equal('ID')
+    expect(mathTrig.ROMAN(1999, 1)).to.equal('MLMVLIV')
+    expect(mathTrig.ROMAN(1999, true)).to.equal('MCMXCIX')
+    expect(mathTrig.ROMAN(499, false)).to.equal('ID')
+    expect(mathTrig.ROMAN(1999, 5)).to.equal(error.value)
+    expect(mathTrig.ROMAN(1999, 'x')).to.equal(error.value)
+    expect(mathTrig.ROMAN(1999, error.na)).to.equal(error.na)
   })
 
   it('ROUND', () => {
@@ -836,6 +861,17 @@ describe('Math & Trig', () => {
       ])
     ).to.approximately(0.7071032148228457, 1e-9)
     expect(mathTrig.SERIESSUM(1, 2, 3, 'invalid')).to.equal(error.value)
+    expect(
+      mathTrig.SERIESSUM(2, 1, 1, [
+        [1, 2],
+        [3, 4]
+      ])
+    ).to.equal(98)
+    expect(mathTrig.SERIESSUM(2, 1, 1, 3)).to.equal(6)
+    expect(mathTrig.SERIESSUM(undefined, 1, 1, 1)).to.equal(error.na)
+    expect(mathTrig.SERIESSUM(1, 1, 1, undefined)).to.equal(error.na)
+    expect(mathTrig.SERIESSUM(true, 1, 1, 1)).to.equal(error.value)
+    expect(mathTrig.SERIESSUM(1, 1, 1, [[1, error.ref]])).to.equal(error.ref)
   })
 
   it('SIGN', () => {

@@ -702,6 +702,10 @@ describe('Math & Trig', () => {
 
   describe('MUNIT', () => {
     it('should return the unit matrix for the specified dimension', () => {
+      expect(mathTrig.MUNIT([[2, 3]])).to.deep.equal([
+        [1, 0],
+        [0, 1]
+      ])
       expect(mathTrig.MUNIT(1)).to.deep.equal([[1]])
       expect(mathTrig.MUNIT(2)).to.deep.equal([
         [1, 0],

@@ -1254,7 +1254,8 @@ export function MUNIT(dimension) {
     return error.na
   }
 
-  const number = toNumber(dimension)
+  // Of an array the first element counts
+  const number = toNumber([dimension].flat(Infinity)[0])
 
   if (number instanceof Error) {
     return number

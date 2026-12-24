@@ -263,7 +263,7 @@ function flag(value, def) {
   if (value === undefined) {
     return def
   }
-  const logical = parseBool(value ?? false)
+  const logical = parseBool([value].flat(Infinity)[0] ?? false)
   if (logical instanceof Error) {
     throw logical
   }

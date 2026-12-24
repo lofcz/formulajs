@@ -45,6 +45,7 @@ describe('Regression', () => {
     expect(LINEST([[1, 9, 5, 7]], [[0, 4, 2, 3]])).to.deep.equal([[2, 1]])
     expectClose(LINEST([[3, 5, 7]]), [[2, 1]])
     expectClose(LINEST([[2, 4, 6.5]], [[1, 2, 3]], false), [[(2 + 8 + 19.5) / 14, 0]])
+    expectClose(LINEST([[2, 4, 6.5]], [[1, 2, 3]], [[false]]), [[(2 + 8 + 19.5) / 14, 0]])
   })
 
   it('LINEST of several variables with statistics', () => {

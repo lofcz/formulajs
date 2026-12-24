@@ -39,8 +39,19 @@ function parseBase(number, base) {
   return value >= limit / 2 ? value - limit : value
 }
 
+// Excel checks places before the number
 function formatBase(number, base, places) {
-  places = places === undefined ? places : utils.truncate(toStrictNumber(places))
+  if (places !== undefined) {
+    places = utils.truncate(toStrictNumber(places))
+
+    if (places instanceof Error) {
+      return places
+    }
+
+    if (places < 1 || places > 10) {
+      return error.num
+    }
+  }
 
   if (number instanceof Error) {
     return number
@@ -52,18 +63,14 @@ function formatBase(number, base, places) {
     return error.num
   }
 
-  // Negative numbers take ten digits whatever places is
+  // Negative numbers take ten digits, however many places there are
   if (number < 0) {
     return (Math.pow(base, 10) + number).toString(base).toUpperCase()
   }
 
   const digits = number.toString(base).toUpperCase()
 
-  if (places === undefined || places instanceof Error) {
-    return places || digits
-  }
-
-  return places < digits.length || places > 10 ? error.num : digits.padStart(places, '0')
+  return places < digits.length ? error.num : digits.padStart(places ?? 0, '0')
 }
 
 // { group, factor, name, scale } of a unit of CONVERT

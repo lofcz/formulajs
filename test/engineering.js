@@ -176,6 +176,12 @@ describe('Engineering', () => {
     expect(engineering.DEC2HEX('a')).to.equal(error.value)
     expect(engineering.DEC2HEX(1, 'a')).to.equal(error.value)
     expect(engineering.DEC2HEX(1, -1)).to.equal(error.num)
+    // Excel reads the second argument first
+    expect(engineering.DEC2HEX(error.na, 'a')).to.equal(error.value)
+    expect(engineering.DEC2HEX(error.na, 11)).to.equal(error.num)
+    expect(engineering.DEC2HEX(error.na, 10)).to.equal(error.na)
+    expect(engineering.DEC2HEX(undefined, 'a')).to.equal(error.value)
+    expect(engineering.DEC2HEX(undefined, 5)).to.equal(error.na)
   })
 
   it('DEC2OCT', () => {

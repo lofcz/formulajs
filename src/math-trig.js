@@ -775,9 +775,24 @@ export const ISO = {
  */
 export function LCM(...args) {
   return utils.catchError(() => {
-    const result = divisorNumbers(args).reduce((a, b) => (a === 0 || b === 0 ? 0 : (a / greatestDivisor(a, b)) * b))
+    const numbers = divisorNumbers(args)
 
-    return result > Number.MAX_SAFE_INTEGER ? error.num : result
+    if (numbers.includes(0)) {
+      return 0
+    }
+
+    let result = 1
+
+    for (const number of numbers) {
+      result = (result / greatestDivisor(result, number)) * number
+
+      // the next step needs an exact whole number
+      if (result > Number.MAX_SAFE_INTEGER) {
+        return error.num
+      }
+    }
+
+    return result
   })
 }
 

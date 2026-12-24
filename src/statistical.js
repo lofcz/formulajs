@@ -690,7 +690,7 @@ CHISQ.TEST = function (actual_range, expected_range) {
 
   const deg_freedom = rows > 1 && columns > 1 ? (rows - 1) * (columns - 1) : rows * columns - 1
 
-  return deg_freedom < 1 ? error.na : gammaTails(deg_freedom / 2, chi / 2).upper
+  return deg_freedom < 1 ? error.na : utils.finiteOrNum(gammaTails(deg_freedom / 2, chi / 2).upper)
 }
 
 /**

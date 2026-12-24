@@ -482,6 +482,11 @@ describe('Math & Trig', () => {
     expect(mathTrig.LCM(4, -1)).to.equal(error.num)
     expect(mathTrig.LCM(94906265, 94906266)).to.equal(94906265 * 94906266)
     expect(mathTrig.LCM(2 ** 52 + 1, 2 ** 52 + 3)).to.equal(error.num)
+    // a long list, whose multiple passes the range of numbers
+    const numbers = Array.from({ length: 1000 }, (_, i) => [i + 1])
+    expect(mathTrig.LCM(numbers)).to.equal(error.num)
+    expect(mathTrig.LCM(numbers, 0)).to.equal(0)
+    expect(mathTrig.GCD(numbers)).to.equal(1)
   })
 
   it('LN', () => {

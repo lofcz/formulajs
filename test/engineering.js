@@ -625,4 +625,9 @@ describe('Engineering', () => {
     expect(engineering.CONVERT(1, 'kft', 'm')).to.equal(error.na)
     expect(engineering.CONVERT(-40, 'C', 'F')).to.approximately(-40, 1e-12)
   })
+
+  it('a complex number beyond the range of numbers is #NUM!', () => {
+    expect(engineering.IMREAL('9'.repeat(400))).to.equal(error.num)
+    expect(engineering.IMAGINARY('1+1e400i')).to.equal(error.num)
+  })
 })

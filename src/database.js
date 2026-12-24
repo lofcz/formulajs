@@ -175,7 +175,11 @@ function aggregate(database, field, criteria, reduce) {
     return error.na
   }
 
-  return utils.catchError(() => reduce(numbers(select(database, field, criteria, false).values)))
+  return utils.catchError(() => {
+    const result = reduce(numbers(select(database, field, criteria, false).values))
+
+    return result instanceof Error ? result : utils.finiteOrNum(result)
+  })
 }
 
 /**

@@ -8,6 +8,14 @@ const NUMBER = '(?:\\d+\\.?\\d*|\\.\\d+)(?:[eE][+-]?\\d+)?'
 const REAL = new RegExp(`^[+-]?${NUMBER}$`)
 const COMPLEX = new RegExp(`^([+-]?${NUMBER}(?=[+-]))?([+-]?(?:${NUMBER})?)([ij])$`)
 
+function inRange(number) {
+  if (!Number.isFinite(number.re) || !Number.isFinite(number.im)) {
+    throw error.num
+  }
+
+  return number
+}
+
 export function parseComplex(value) {
   if (value instanceof Error) {
     throw value
@@ -30,7 +38,7 @@ export function parseComplex(value) {
   }
 
   if (REAL.test(value)) {
-    return { re: Number(value), im: 0 }
+    return inRange({ re: Number(value), im: 0 })
   }
 
   const match = COMPLEX.exec(value)
@@ -41,7 +49,7 @@ export function parseComplex(value) {
 
   const [, re, im, suffix] = match
 
-  return { re: Number(re ?? 0), im: Number(/\d/.test(im) ? im : im + '1'), suffix }
+  return inRange({ re: Number(re ?? 0), im: Number(/\d/.test(im) ? im : im + '1'), suffix })
 }
 
 /** The text of a complex number, with 15 significant digits. */

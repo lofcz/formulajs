@@ -1183,6 +1183,20 @@ export function FORECAST(x, known_ys, known_xs) {
 }
 
 /**
+ * Returns a future value based on existing values, along a linear trend.
+ *
+ * Category: Statistical
+ *
+ * @param {*} x The data point for which you want to predict a value.
+ * @param {*} known_ys The dependent array or range of data.
+ * @param {*} known_xs The independent array or range of data.
+ * @returns
+ */
+FORECAST.LINEAR = function (x, known_ys, known_xs) {
+  return FORECAST(x, known_ys, known_xs)
+}
+
+/**
  * Returns a future value based on the existing values by exponential smoothing.
  *
  * Category: Statistical

@@ -412,6 +412,10 @@ describe('Statistical', () => {
       11.193050193050194,
       1e-9
     )
+    expect(statistical.FORECAST.LINEAR(30, [6, 7, 9, 15, 21], [20, 28, 31, 38, 40])).to.approximately(
+      10.607253086419755,
+      1e-9
+    )
     expect(statistical.FORECAST(30, [6, 7], [20, 28, 31])).to.equal(error.na)
     expect(statistical.FORECAST(30, [6, 7], [20, 20])).to.equal(error.div0)
   })

@@ -3,7 +3,6 @@ import jStat from 'jstat'
 import * as error from './utils/error.js'
 import * as evalExpression from './utils/criteria-eval.js'
 import * as mathTrig from './math-trig.js'
-import * as lookup from './lookup-reference.js'
 import * as utils from './utils/common.js'
 
 import {
@@ -2437,7 +2436,7 @@ PERCENTRANK.EXC = (array, x, significance) => {
 
   array = array.sort((a, b) => a - b)
 
-  const uniques = lookup.UNIQUE.apply(null, array)
+  const uniques = [...new Set(array)]
   const n = array.length
   const m = uniques.length
   const power = Math.pow(10, significance)
@@ -2483,7 +2482,7 @@ PERCENTRANK.INC = (array, x, significance) => {
 
   array = array.sort((a, b) => a - b)
 
-  const uniques = lookup.UNIQUE.apply(null, array)
+  const uniques = [...new Set(array)]
   const n = array.length
   const m = uniques.length
   const power = Math.pow(10, significance)

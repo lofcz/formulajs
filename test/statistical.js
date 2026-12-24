@@ -1152,4 +1152,34 @@ describe('Statistical', () => {
     expect(statistical.Z.TEST(data, 6)).to.approximately(0.86304338912953, 1e-9)
     expect(statistical.Z.TEST(data, 'invalid')).to.equal(error.value)
   })
+
+  it('ignores empty cells in ranges', () => {
+    const y = [10, 12, null, 15, 18, 21]
+    const x = [1, 2, 3, undefined, 5, 6]
+
+    // A pair with an empty cell is left out: the results are those of [10, 12, 18, 21] and [1, 2, 5, 6]
+    expect(statistical.CORREL(x, y)).to.approximately(0.9975694083904585, 1e-12)
+    expect(statistical.PEARSON(x, y)).to.approximately(0.9975694083904585, 1e-12)
+    expect(statistical.RSQ(y, x)).to.approximately(0.9951447245564893, 1e-12)
+    expect(statistical.SLOPE(y, x)).to.approximately(2.1470588235294117, 1e-12)
+    expect(statistical.STEYX(y, x)).to.approximately(0.4372373160976031, 1e-12)
+    expect(statistical.COVARIANCE.P(x, y)).to.approximately(9.125, 1e-12)
+    expect(statistical.COVARIANCE.S(x, y)).to.approximately(12.166666666666666, 1e-12)
+    expect(y).to.deep.equal([10, 12, null, 15, 18, 21])
+
+    const values = [3, null, 5, 7, undefined, 9]
+
+    expect(statistical.DEVSQ(values)).to.approximately(20, 1e-12)
+    expect(statistical.GEOMEAN(values)).to.approximately(5.544443371329424, 1e-12)
+    expect(statistical.HARMEAN(values)).to.approximately(5.080645161290323, 1e-12)
+    expect(statistical.TRIMMEAN(values, 0)).to.approximately(6, 1e-12)
+    expect(statistical.SKEW([1, null, 2, 6])).to.approximately(1.4578629673213048, 1e-12)
+    expect(statistical.SKEW.P([1, null, 2, 6])).to.approximately(0.5951700641394972, 1e-12)
+    expect(statistical.KURT([3, null, 5, 7, null, 9, 4])).to.approximately(-0.9453032104637337, 1e-12)
+
+    // Zeros are values
+    expect(statistical.DEVSQ([0, null, 4])).to.equal(8)
+    expect(statistical.CORREL([0, 1, undefined, 3], [2, 4, 99, 8])).to.approximately(1, 1e-12)
+    expect(statistical.CORREL([1, 2, error.num], [3, 4, null])).to.equal(error.value)
+  })
 })

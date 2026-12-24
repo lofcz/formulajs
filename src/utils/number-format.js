@@ -1122,7 +1122,7 @@ export function describeFormat(code) {
  * - color is as the code writes it, "Red" or "Color12", or null.
  * - fill is { index, char }: the place in text that char fills up to the width of the cell, or null.
  *
- * Dates are serial numbers. Options: date1904, and separators, locale, months and days in place of those of setLocale.
+ * Dates are serial numbers. Options: date1904, and separators, locale, months and days in place of those of withLocale.
  * Throws when the code is not valid.
  */
 export function formatParts(code, value, options = {}) {

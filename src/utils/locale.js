@@ -7,8 +7,30 @@ const ENGLISH = { separators: { decimal: '.', group: ',' }, locale: 'en-US' }
 
 let settings = ENGLISH
 
+/** What a host passes, completed; it passes the same object for one formula after the other. */
+const completed = new WeakMap()
+
+function complete(options) {
+  if (!options) {
+    return ENGLISH
+  }
+
+  let result = completed.get(options)
+
+  if (!result) {
+    const given = Object.entries(options).filter(([, value]) => value !== undefined && value !== null)
+
+    result = { ...ENGLISH, ...Object.fromEntries(given) }
+    completed.set(options, result)
+  }
+
+  return result
+}
+
 /**
- * Sets the regional settings, or takes them back when called without any.
+ * Runs fn with regional settings and returns its result. They hold until fn returns or throws, so fn has to be
+ * synchronous; calls can be nested. Without options the settings are those of the United States. An object of options
+ * must not change after its first use.
  *
  * - separators { decimal, group } of numbers in texts, also in number formats.
  * - locale, a BCP 47 tag: names of months and days, system formats, numerals.
@@ -16,8 +38,16 @@ let settings = ENGLISH
  * - readText(text) reads a number, a date or a time written in the locale: { type: 'number' | 'date', value } with the
  *   serial number of a date, or undefined. VALUE, DATEVALUE and every conversion of a text to a number ask it.
  */
-export function setLocale(options) {
-  settings = { ...ENGLISH, ...Object.fromEntries(Object.entries(options ?? {}).filter(([, value]) => value != null)) }
+export function withLocale(options, fn) {
+  const previous = settings
+
+  settings = complete(options)
+
+  try {
+    return fn()
+  } finally {
+    settings = previous
+  }
 }
 
 export function getLocale() {

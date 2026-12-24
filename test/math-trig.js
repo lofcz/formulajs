@@ -741,6 +741,10 @@ describe('Math & Trig', () => {
   })
 
   it('ROUND', () => {
+    expect(mathTrig.ROUND(0.00000012345, 10)).to.equal(1.235e-7)
+    expect(mathTrig.ROUND(-0.00000012345, 10)).to.equal(-1.235e-7)
+    expect(mathTrig.ROUND(1234567.891, 15)).to.equal(1234567.891)
+    expect(mathTrig.ROUND(1.5e21, -21)).to.equal(2e21)
     expect(mathTrig.ROUND(undefined, undefined)).to.equal(0)
     expect(mathTrig.ROUND(2, undefined)).to.equal(2)
     expect(mathTrig.ROUND(undefined, 2)).to.equal(0)
@@ -762,6 +766,10 @@ describe('Math & Trig', () => {
   })
 
   it('ROUNDDOWN', () => {
+    expect(mathTrig.ROUNDDOWN(0.00000012345, 10)).to.equal(1.234e-7)
+    expect(mathTrig.ROUNDDOWN(0.0000001, 7)).to.equal(1e-7)
+    expect(mathTrig.ROUNDDOWN(123456789, 15)).to.equal(123456789)
+    expect(mathTrig.ROUNDDOWN(1.5e21, -21)).to.equal(1e21)
     expect(mathTrig.ROUNDDOWN(undefined, undefined)).to.equal(0)
     expect(mathTrig.ROUNDDOWN(2, undefined)).to.equal(2)
     expect(mathTrig.ROUNDDOWN(undefined, 2)).to.equal(0)
@@ -775,6 +783,10 @@ describe('Math & Trig', () => {
   })
 
   it('ROUNDUP', () => {
+    expect(mathTrig.ROUNDUP(0.00000002, 8)).to.equal(2e-8)
+    expect(mathTrig.ROUNDUP(0.5, 25)).to.equal(0.5)
+    expect(mathTrig.ROUNDUP(2.5e22, -22)).to.equal(3e22)
+    expect(mathTrig.ROUNDUP(9e307, 2)).to.equal(9e307)
     expect(mathTrig.ROUNDUP(undefined, undefined)).to.equal(0)
     expect(mathTrig.ROUNDUP(2, undefined)).to.equal(2)
     expect(mathTrig.ROUNDUP(undefined, 2)).to.equal(0)
@@ -1114,5 +1126,14 @@ describe('Math & Trig', () => {
     expect(mathTrig.TRUNC(-8.9)).to.equal(-8)
     expect(mathTrig.TRUNC(0.45)).to.equal(0)
     expect(mathTrig.TRUNC('invalid')).to.equal(error.value)
+    expect(mathTrig.TRUNC(0.29, 2)).to.equal(0.29)
+    expect(mathTrig.TRUNC(-1.15, 2)).to.equal(-1.15)
+    expect(mathTrig.TRUNC(8.2, 2)).to.equal(8.2)
+    expect(mathTrig.TRUNC(3.14159, 3)).to.equal(3.141)
+    expect(mathTrig.TRUNC(31415.92654, -2)).to.equal(31400)
+    expect(mathTrig.TRUNC(1.5e21, -21)).to.equal(1e21)
+    expect(mathTrig.TRUNC(8.97, 1.5)).to.equal(8.9)
+    expect(mathTrig.TRUNC(8.9, 1000000)).to.equal(8.9)
+    expect(mathTrig.TRUNC(9e307, 2)).to.equal(9e307)
   })
 })

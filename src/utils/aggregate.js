@@ -1,0 +1,302 @@
+import * as error from './error.js'
+import { catchError, toRows } from './common.js'
+import { serialFromLocalDate, toNumber } from './convert.js'
+import { to15Digits } from './rounding.js'
+
+// Calculations on lists of numbers, shared by the aggregate functions, SUBTOTAL and AGGREGATE. They throw the error
+// object; the exported functions return it by means of `aggregate`.
+
+/** Result of a calculation, or the error it throws; a result beyond the range of numbers is #NUM!. */
+export function aggregate(calculate) {
+  const result = catchError(calculate)
+
+  return typeof result === 'number' && !Number.isFinite(result) ? error.num : result
+}
+
+function valid(value) {
+  if (value instanceof Error) {
+    throw value
+  }
+
+  return value
+}
+
+export function numberOf(value) {
+  return valid(toNumber(value))
+}
+
+function numberInRange(value, isA) {
+  if (typeof value === 'number') {
+    return Number.isFinite(value) ? value : undefined
+  }
+
+  if (value instanceof Date) {
+    return serialFromLocalDate(value)
+  }
+
+  if (isA && typeof value === 'boolean') {
+    return value ? 1 : 0
+  }
+
+  return isA && typeof value === 'string' ? 0 : undefined
+}
+
+/**
+ * Numbers of a list of arguments. An array stands for a range, of which only the numbers count; a value given directly
+ * is converted, and #VALUE! when it is no number. Omitted arguments are left out.
+ *
+ * @param {Array} args
+ * @param {{ignoreErrors?: Boolean, isA?: Boolean}} [options] `isA`: logical values and texts in a range count as well,
+ *   texts as 0, as in the functions whose name ends in A.
+ */
+export function collectNumbers(args, { ignoreErrors = false, isA = false } = {}) {
+  const numbers = []
+
+  const add = (value, isInRange) => {
+    if (value instanceof Error) {
+      if (!ignoreErrors) {
+        throw value
+      }
+
+      return
+    }
+
+    const number = isInRange ? numberInRange(value, isA) : numberOf(value)
+
+    if (number !== undefined) {
+      numbers.push(number)
+    }
+  }
+
+  for (const arg of args) {
+    if (Array.isArray(arg)) {
+      for (const value of arg.flat(Infinity)) {
+        add(value, true)
+      }
+    } else if (arg !== undefined && arg !== null) {
+      add(arg, false)
+    }
+  }
+
+  return numbers
+}
+
+/** Numbers of a single range. */
+export function rangeNumbers(range, options) {
+  return collectNumbers([toRows(range)], options)
+}
+
+export function countNumbers(args) {
+  let count = 0
+
+  for (const arg of args) {
+    if (Array.isArray(arg)) {
+      count += arg.flat(Infinity).filter((value) => numberInRange(value) !== undefined).length
+    } else if (arg !== undefined && arg !== null && !(toNumber(arg) instanceof Error)) {
+      count++
+    }
+  }
+
+  return count
+}
+
+export function countValues(args, { ignoreErrors = false } = {}) {
+  return args
+    .flat(Infinity)
+    .filter((value) => value !== undefined && value !== null && !(ignoreErrors && value instanceof Error)).length
+}
+
+export function sum(numbers) {
+  let total = 0
+
+  for (const number of numbers) {
+    total += number
+  }
+
+  return total
+}
+
+function binaryExponent(number) {
+  return (new DataView(new Float64Array([number]).buffer).getUint32(4, true) >>> 20) & 0x7ff
+}
+
+/**
+ * Sum of SUM and AVERAGE: when the last addition cancels all but the final bits of what was there before, the result is
+ * 0. The conditional sums keep what is left.
+ */
+export function sumCancelled(numbers) {
+  let previous = 0
+  let total = 0
+
+  for (const number of numbers) {
+    previous = total
+    total += number
+  }
+
+  return binaryExponent(previous) - binaryExponent(total) >= 50 ? 0 : total
+}
+
+export function average(numbers, add = sumCancelled) {
+  if (numbers.length === 0) {
+    throw error.div0
+  }
+
+  return add(numbers) / numbers.length
+}
+
+export function max(numbers) {
+  return numbers.length === 0 ? 0 : numbers.reduce((a, b) => (b > a ? b : a))
+}
+
+export function min(numbers) {
+  return numbers.length === 0 ? 0 : numbers.reduce((a, b) => (b < a ? b : a))
+}
+
+export function product(numbers) {
+  return numbers.length === 0 ? 0 : numbers.reduce((a, b) => a * b, 1)
+}
+
+export function variance(numbers, isSample) {
+  const count = isSample ? numbers.length - 1 : numbers.length
+
+  if (count < 1) {
+    throw error.div0
+  }
+
+  const mean = sum(numbers) / numbers.length
+
+  return numbers.reduce((total, number) => total + (number - mean) ** 2, 0) / count
+}
+
+function sorted(numbers) {
+  return [...numbers].sort((a, b) => a - b)
+}
+
+export function median(numbers) {
+  if (numbers.length === 0) {
+    throw error.num
+  }
+
+  const list = sorted(numbers)
+  const middle = list.length >> 1
+
+  if (list.length % 2 === 1) {
+    return list[middle]
+  }
+
+  const mean = (list[middle - 1] + list[middle]) / 2
+
+  return Number.isFinite(mean) ? mean : list[middle - 1] / 2 + list[middle] / 2
+}
+
+/** The numbers that occur most often, in the order of their first occurrence. */
+export function modes(numbers) {
+  const counts = new Map()
+
+  for (const number of numbers) {
+    counts.set(number, (counts.get(number) || 0) + 1)
+  }
+
+  const highest = max([...counts.values()])
+
+  if (highest < 2) {
+    throw error.na
+  }
+
+  return [...counts.keys()].filter((number) => counts.get(number) === highest)
+}
+
+export function largest(numbers, k) {
+  const position = Math.ceil(to15Digits(numberOf(k)))
+
+  if (position < 1 || position > numbers.length) {
+    throw error.num
+  }
+
+  return sorted(numbers)[numbers.length - position]
+}
+
+export function smallest(numbers, k) {
+  const position = Math.trunc(to15Digits(numberOf(k)))
+
+  if (position < 1 || position > numbers.length) {
+    throw error.num
+  }
+
+  return sorted(numbers)[position - 1]
+}
+
+/** Value at a position between the sorted numbers, counted from 0. */
+function interpolate(numbers, position) {
+  const list = sorted(numbers)
+  const index = Math.floor(position)
+
+  return index + 1 < list.length
+    ? list[index] + (position - index) * (list[index + 1] - list[index])
+    : list[list.length - 1]
+}
+
+export function percentileInclusive(numbers, k) {
+  const rank = numberOf(k)
+
+  if (numbers.length === 0 || rank < 0 || rank > 1) {
+    throw error.num
+  }
+
+  return interpolate(numbers, (numbers.length - 1) * rank)
+}
+
+export function percentileExclusive(numbers, k) {
+  const position = to15Digits((numbers.length + 1) * numberOf(k))
+
+  if (numbers.length === 0 || position < 1 || position > numbers.length) {
+    throw error.num
+  }
+
+  return interpolate(numbers, position - 1)
+}
+
+export function quartileInclusive(numbers, quart) {
+  return percentileInclusive(numbers, Math.trunc(numberOf(quart)) / 4)
+}
+
+export function quartileExclusive(numbers, quart) {
+  return percentileExclusive(numbers, Math.trunc(numberOf(quart)) / 4)
+}
+
+// The calculations by the function_num of SUBTOTAL and AGGREGATE
+const RANGE_CALCULATIONS = {
+  1: (args, options) => average(collectNumbers(args, options)),
+  2: (args) => countNumbers(args),
+  3: (args, options) => countValues(args, options),
+  4: (args, options) => max(collectNumbers(args, options)),
+  5: (args, options) => min(collectNumbers(args, options)),
+  6: (args, options) => product(collectNumbers(args, options)),
+  7: (args, options) => Math.sqrt(variance(collectNumbers(args, options), true)),
+  8: (args, options) => Math.sqrt(variance(collectNumbers(args, options), false)),
+  9: (args, options) => sumCancelled(collectNumbers(args, options)),
+  10: (args, options) => variance(collectNumbers(args, options), true),
+  11: (args, options) => variance(collectNumbers(args, options), false),
+  12: (args, options) => median(collectNumbers(args, options)),
+  13: (args, options) => modes(collectNumbers(args, options))[0]
+}
+const RANK_CALCULATIONS = {
+  14: largest,
+  15: smallest,
+  16: percentileInclusive,
+  17: quartileInclusive,
+  18: percentileExclusive,
+  19: quartileExclusive
+}
+
+export function calculateByNumber(functionNumber, args, options) {
+  if (RANGE_CALCULATIONS[functionNumber] && args.length > 0) {
+    return RANGE_CALCULATIONS[functionNumber](args, options)
+  }
+
+  if (RANK_CALCULATIONS[functionNumber] && args.length > 1) {
+    return RANK_CALCULATIONS[functionNumber](rangeNumbers(args[0], options), args[1])
+  }
+
+  throw error.value
+}

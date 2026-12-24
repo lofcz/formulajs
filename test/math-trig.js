@@ -61,7 +61,7 @@ describe('Math & Trig', () => {
     expect(mathTrig.AGGREGATE(10, 4, [1, 2, 3])).to.equal(1)
     expect(mathTrig.AGGREGATE(11, 4, [1, 2, 3])).to.approximately(0.6666666666666666, 1e-9)
     expect(mathTrig.AGGREGATE(12, 4, [1, 2, 3])).to.equal(2)
-    expect(mathTrig.AGGREGATE(13, 4, [1, 2, 3])).to.equal(1)
+    expect(mathTrig.AGGREGATE(13, 4, [1, 3, 2, 3])).to.equal(3)
     expect(mathTrig.AGGREGATE(14, 4, [1, 2, 3], 2)).to.equal(2)
     expect(mathTrig.AGGREGATE(15, 4, [1, 2, 3], 2)).to.equal(2)
     expect(mathTrig.AGGREGATE(16, 4, [1, 2, 3], 0.4)).to.approximately(1.8, 1e-9)
@@ -69,6 +69,12 @@ describe('Math & Trig', () => {
     expect(mathTrig.AGGREGATE(18, 4, [1, 2, 3], 0.4)).to.approximately(1.6, 1e-9)
     expect(mathTrig.AGGREGATE(19, 4, [1, 2, 3], 2)).to.equal(2)
     expect(mathTrig.AGGREGATE('invalid', 4, [1, 2, 3], 2)).to.equal(error.value)
+    expect(mathTrig.AGGREGATE(9, 6, [1, error.div0, 2])).to.equal(3)
+    expect(mathTrig.AGGREGATE(9, 4, [1, error.div0, 2])).to.equal(error.div0)
+    expect(mathTrig.AGGREGATE(14, 6, [1, error.na, 2], 1)).to.equal(2)
+    expect(mathTrig.AGGREGATE(9, 8, [1, 2])).to.equal(error.value)
+    expect(mathTrig.AGGREGATE(20, 4, [1, 2], 1)).to.equal(error.value)
+    expect(mathTrig.AGGREGATE(14, 4, [1, 2])).to.equal(error.value)
   })
 
   it('ARABIC', () => {
@@ -156,6 +162,7 @@ describe('Math & Trig', () => {
     expect(mathTrig.CEILING(1000, 10.5)).to.equal(1008)
     expect(mathTrig.CEILING(7.7, 0.24)).to.equal(7.92)
     expect(mathTrig.CEILING(1.234, 0.1)).to.approximately(1.3, 1e-9)
+    expect(mathTrig.CEILING(0.3, 0.1)).to.equal(0.3)
     expect(mathTrig.CEILING(-1.234, 0.1)).to.approximately(-1.2, 1e-9)
     expect(mathTrig.CEILING(-1.234, -0.1)).to.approximately(-1.3, 1e-9)
     expect(mathTrig.CEILING(-1.234, -0.01)).to.approximately(-1.24, 1e-9)
@@ -205,6 +212,11 @@ describe('Math & Trig', () => {
     expect(mathTrig.COMBIN(undefined, 10)).to.equal(error.num)
     expect(mathTrig.COMBIN(error.na)).to.equal(error.na)
     expect(mathTrig.COMBIN(5, 10)).to.equal(error.num)
+    expect(mathTrig.COMBIN(5, -1)).to.equal(error.num)
+    expect(mathTrig.COMBIN(2.5, 2)).to.equal(1)
+    expect(mathTrig.COMBIN(1000000, 2)).to.equal(499999500000)
+    expect(mathTrig.COMBIN(1000, 998)).to.equal(499500)
+    expect(mathTrig.COMBIN(1000000, 500000)).to.equal(error.num)
     expect(mathTrig.COMBIN(0, 0)).to.equal(1)
     expect(mathTrig.COMBIN(1, 0)).to.equal(1)
     expect(mathTrig.COMBIN(1, 1)).to.equal(1)
@@ -360,7 +372,7 @@ describe('Math & Trig', () => {
     expect(mathTrig.FLOOR.PRECISE(2, undefined)).to.equal(2)
     expect(mathTrig.FLOOR.PRECISE(undefined, 2)).to.equal(0)
     expect(mathTrig.FLOOR.PRECISE(error.na)).to.equal(error.na)
-    expect(mathTrig.FLOOR.PRECISE(2014.6, 0.2)).to.equal(2014.4)
+    expect(mathTrig.FLOOR.PRECISE(2014.6, 0.2)).to.equal(2014.6)
     expect(mathTrig.FLOOR.PRECISE(-3.2, -1)).to.equal(-4)
     expect(mathTrig.FLOOR.PRECISE(3.2, 1)).to.equal(3)
     expect(mathTrig.FLOOR.PRECISE(-3.2, 1)).to.equal(-4)
@@ -414,13 +426,13 @@ describe('Math & Trig', () => {
   it('ISO.CEILING', () => {
     expect(mathTrig.ISO.CEILING(undefined)).to.equal(0)
     expect(mathTrig.ISO.CEILING(error.na)).to.equal(error.na)
-    expect(mathTrig.ISO.CEILING(4.3)).to.equal(0)
+    expect(mathTrig.ISO.CEILING(4.3)).to.equal(5)
     expect(mathTrig.ISO.CEILING(4.3, 1)).to.equal(5)
     expect(mathTrig.ISO.CEILING(-4.3, 1)).to.equal(-4)
     expect(mathTrig.ISO.CEILING(4.3, 2)).to.equal(6)
-    expect(mathTrig.ISO.CEILING(4.3, -2)).to.equal(error.num)
+    expect(mathTrig.ISO.CEILING(4.3, -2)).to.equal(6)
     expect(mathTrig.ISO.CEILING(-4.3, 2)).to.equal(-4)
-    expect(mathTrig.ISO.CEILING(-4.3, -2)).to.equal(-6)
+    expect(mathTrig.ISO.CEILING(-4.3, -2)).to.equal(-4)
     expect(mathTrig.ISO.CEILING(-4.3, 'invalid')).to.equal(error.value)
   })
 
@@ -476,6 +488,7 @@ describe('Math & Trig', () => {
         [12, 15]
       ])
       expect(mathTrig.MMULT([[1, 2, 3]], [[4], [5], [6]])).to.deep.equal([[32]])
+      expect(mathTrig.MMULT(5, 2)).to.deep.equal([[10]])
       expect(
         mathTrig.MMULT(
           [
@@ -537,8 +550,6 @@ describe('Math & Trig', () => {
     it('should return error if array1 or array 2 are not arrays', () => {
       expect(mathTrig.MMULT()).to.equal(error.value)
       expect(mathTrig.MMULT(undefined)).to.equal(error.value)
-      expect(mathTrig.MMULT(1, 2)).to.equal(error.value)
-      expect(mathTrig.MMULT(1, [2, 3])).to.equal(error.value)
       expect(mathTrig.MMULT(true, false)).to.equal(error.value)
     })
     it('should return error if both arrays do not contain only numbers', () => {
@@ -574,6 +585,56 @@ describe('Math & Trig', () => {
     })
   })
 
+  it('MDETERM', () => {
+    expect(
+      mathTrig.MDETERM([
+        [3, 6, 1],
+        [1, 1, 0],
+        [3, 10, 2]
+      ])
+    ).to.approximately(1, 1e-12)
+    expect(
+      mathTrig.MDETERM([
+        [1, 2],
+        [2, 4]
+      ])
+    ).to.equal(0)
+    expect(mathTrig.MDETERM(5)).to.equal(5)
+    expect(mathTrig.MDETERM([[1, 2]])).to.equal(error.value)
+    expect(
+      mathTrig.MDETERM([
+        [1, 'a'],
+        [2, 3]
+      ])
+    ).to.equal(error.value)
+    expect(
+      mathTrig.MDETERM([
+        [1, error.na],
+        [2, 3]
+      ])
+    ).to.equal(error.na)
+  })
+
+  it('MINVERSE', () => {
+    const inverse = mathTrig.MINVERSE([
+      [4, -1],
+      [2, 0]
+    ])
+
+    expect(inverse[0][0]).to.equal(0)
+    expect(inverse[0][1]).to.approximately(0.5, 1e-15)
+    expect(inverse[1][0]).to.approximately(-1, 1e-15)
+    expect(inverse[1][1]).to.approximately(2, 1e-15)
+    expect(mathTrig.MINVERSE(5)).to.deep.equal([[0.2]])
+    expect(
+      mathTrig.MINVERSE([
+        [1, 2],
+        [2, 4]
+      ])
+    ).to.equal(error.num)
+    expect(mathTrig.MINVERSE([[1, 2]])).to.equal(error.value)
+  })
+
   it('MOD', () => {
     expect(mathTrig.MOD(undefined, undefined)).to.equal(error.div0)
     expect(mathTrig.MOD(1, undefined)).to.equal(error.div0)
@@ -604,13 +665,19 @@ describe('Math & Trig', () => {
     // Float cases: Excel's MOD is not exact here, so the result is only
     // approximately 0.1 (the floor-based formula wrongly returns exactly 0).
     expect(mathTrig.MOD(1, 0.1)).to.be.closeTo(0.1, 1e-9)
+    expect(mathTrig.MOD(1000000000001, 3)).to.equal(2)
+    expect(mathTrig.MOD(1125900000000, 1)).to.equal(error.num)
     expect(mathTrig.MOD(5.5, 0.1)).to.be.closeTo(0.1, 1e-9)
   })
 
   it('MROUND', () => {
-    expect(mathTrig.MROUND(undefined, undefined)).to.equal(0)
-    expect(mathTrig.MROUND(1, undefined)).to.equal(0)
-    expect(mathTrig.MROUND(undefined, 1)).to.equal(0)
+    expect(mathTrig.MROUND(undefined, undefined)).to.equal(error.na)
+    expect(mathTrig.MROUND(1, undefined)).to.equal(error.na)
+    expect(mathTrig.MROUND(undefined, 1)).to.equal(error.na)
+    expect(mathTrig.MROUND(1, null)).to.equal(0)
+    expect(mathTrig.MROUND(10, true)).to.equal(error.value)
+    expect(mathTrig.MROUND(6.05, 0.1)).to.equal(6.1)
+    expect(mathTrig.MROUND(-7.5, -5)).to.equal(-10)
     expect(mathTrig.MROUND(1, error.na)).to.equal(error.na)
     expect(mathTrig.MROUND(error.na, 1)).to.equal(error.na)
 
@@ -622,7 +689,11 @@ describe('Math & Trig', () => {
   })
 
   it('MULTINOMIAL', () => {
-    expect(mathTrig.MULTINOMIAL(undefined)).to.equal(1)
+    expect(mathTrig.MULTINOMIAL(undefined)).to.equal(error.na)
+    expect(mathTrig.MULTINOMIAL(1, undefined, 2)).to.equal(3)
+    expect(mathTrig.MULTINOMIAL(-1)).to.equal(error.num)
+    expect(mathTrig.MULTINOMIAL(200, 1)).to.equal(201)
+    expect(mathTrig.MULTINOMIAL(1000, 1000)).to.equal(error.num)
     expect(mathTrig.MULTINOMIAL(error.na)).to.equal(error.na)
     expect(mathTrig.MULTINOMIAL(2, 3, 4)).to.equal(1260)
     expect(mathTrig.MULTINOMIAL([2, 3, 4])).to.equal(1260)
@@ -684,6 +755,12 @@ describe('Math & Trig', () => {
     expect(mathTrig.ODD('invalid')).to.equal(error.value)
   })
 
+  it('PERCENTOF', () => {
+    expect(mathTrig.PERCENTOF([1, 2], [1, 2, 3, 4])).to.equal(0.3)
+    expect(mathTrig.PERCENTOF([1, 'a'], [0, 0])).to.equal(error.div0)
+    expect(mathTrig.PERCENTOF([error.na], [1])).to.equal(error.na)
+  })
+
   it('PI', () => {
     expect(mathTrig.PI()).to.equal(Math.PI)
   })
@@ -708,7 +785,9 @@ describe('Math & Trig', () => {
     expect(mathTrig.PRODUCT(1, 2, error.na)).to.equal(error.na)
     expect(mathTrig.PRODUCT([1], [2], [error.na])).to.equal(error.na)
     expect(mathTrig.PRODUCT([5, 15, 30])).to.equal(2250)
-    expect(mathTrig.PRODUCT([5, 'invalid', 30])).to.equal(error.value)
+    expect(mathTrig.PRODUCT([5, 'invalid', 30])).to.equal(150)
+    expect(mathTrig.PRODUCT(5, 'invalid', 30)).to.equal(error.value)
+    expect(mathTrig.PRODUCT(5, '2', true)).to.equal(10)
   })
 
   it('QUOTIENT', () => {
@@ -799,6 +878,9 @@ describe('Math & Trig', () => {
     expect(mathTrig.ROUND(1.98, -1)).to.equal(0)
     expect(mathTrig.ROUND(-50.55, -2)).to.equal(-100)
     expect(mathTrig.ROUND(-50.55, 'invalid')).to.equal(error.value)
+    expect(mathTrig.ROUND(1234567890123456, 0)).to.equal(1234567890123456)
+    expect(mathTrig.ROUND(1.5e300, 400)).to.equal(1.5e300)
+    expect(mathTrig.ROUND(9e307, -400)).to.equal(0)
   })
 
   it('ROUNDDOWN', () => {
@@ -936,6 +1018,9 @@ describe('Math & Trig', () => {
     expect(mathTrig.SUBTOTAL(110, [1, 2, 3])).to.equal(1)
     expect(mathTrig.SUBTOTAL(111, [1, 2, 3])).to.approximately(0.6666666666666666, 1e-9)
     expect(mathTrig.SUBTOTAL('invalid', [1, 2, 3])).to.equal(error.value)
+    expect(mathTrig.SUBTOTAL(9, [1, 2], [3, 4])).to.equal(10)
+    expect(mathTrig.SUBTOTAL(12, [1, 2])).to.equal(error.value)
+    expect(mathTrig.SUBTOTAL(0, [1, 2])).to.equal(error.value)
   })
 
   it('SUM', () => {
@@ -993,7 +1078,12 @@ describe('Math & Trig', () => {
         ]
       )
     ).to.equal(24)
-    expect(mathTrig.SUM(1, 'invalid')).to.equal(1)
+    expect(mathTrig.SUM(1, 'invalid')).to.equal(error.value)
+    expect(mathTrig.SUM([1, 'invalid'])).to.equal(1)
+    expect(mathTrig.SUM(true, true, '2')).to.equal(4)
+    expect(mathTrig.SUM([true, '2', null, 3])).to.equal(3)
+    expect(mathTrig.SUM(0.1, 0.2, -0.3)).to.equal(0)
+    expect(mathTrig.SUM(1e308, 1e308)).to.equal(error.num)
     expect(mathTrig.SUM(undefined)).to.equal(0)
     expect(mathTrig.SUM(undefined, 1)).to.equal(1)
     expect(mathTrig.SUM(null)).to.equal(0)
@@ -1114,9 +1204,12 @@ describe('Math & Trig', () => {
           [5, 3]
         ]
       )
-    ).to.equal(error.value)
+    ).to.equal(128)
 
-    expect(mathTrig.SUMPRODUCT([8, 'invalid'], [5, 3])).to.equal(error.value)
+    expect(mathTrig.SUMPRODUCT([8, 'invalid'], [5, 3])).to.equal(40)
+    expect(mathTrig.SUMPRODUCT([1, 2, 3], [1, 2])).to.equal(error.value)
+    expect(mathTrig.SUMPRODUCT([1, 2], [[1], [2]])).to.equal(error.value)
+    expect(mathTrig.SUMPRODUCT([true, 2])).to.equal(2)
     expect(mathTrig.SUMPRODUCT()).to.equal(error.value)
   })
 
@@ -1131,6 +1224,7 @@ describe('Math & Trig', () => {
       ])
     ).to.equal(28)
     expect(mathTrig.SUMSQ(1, 'invalid', 3)).to.equal(error.value)
+    expect(mathTrig.SUMSQ([1, 'invalid', 3])).to.equal(10)
   })
 
   it('SUMX2MY2', () => {

@@ -1,9 +1,20 @@
 import * as error from './utils/error.js'
 import * as evalExpression from './utils/criteria-eval.js'
-import * as information from './information.js'
-import * as statistical from './statistical.js'
 import * as utils from './utils/common.js'
+import {
+  aggregate,
+  calculateByNumber,
+  collectNumbers,
+  numberOf,
+  product,
+  rangeNumbers,
+  sum,
+  sumCancelled
+} from './utils/aggregate.js'
 import { toNumber, toStrictNumber, toText } from './utils/convert.js'
+import { roundDecimals, roundToMultiple } from './utils/rounding.js'
+
+const MAX_CELLS = 10000000
 
 const ROMAN_CHARACTERS = 'MDCLXVI'
 const ROMAN_VALUES = [1000, 500, 100, 50, 10, 5, 1]
@@ -132,54 +143,17 @@ export function ACOTH(number) {
  * @param {*} [ref2] Optional. Numeric arguments 2 to 253 for which you want the aggregate value. For functions that take an array, ref1 is an array, an array formula, or a reference to a range of values for which you want the aggregate value. Ref2 is a second argument that is required for certain functions.
  * @returns
  */
-export function AGGREGATE(function_num, options, ref1, ref2) {
-  function_num = utils.parseNumber(function_num)
-  options = utils.parseNumber(function_num)
+export function AGGREGATE(function_num, options, ref1, ...refs) {
+  return aggregate(() => {
+    const option = Math.trunc(numberOf(options))
+    const functionNumber = Math.trunc(numberOf(function_num))
 
-  if (utils.anyIsError(function_num, options)) {
-    return error.value
-  }
+    if (option < 0 || option > 7) {
+      return error.value
+    }
 
-  switch (function_num) {
-    case 1:
-      return statistical.AVERAGE(ref1)
-    case 2:
-      return statistical.COUNT(ref1)
-    case 3:
-      return statistical.COUNTA(ref1)
-    case 4:
-      return statistical.MAX(ref1)
-    case 5:
-      return statistical.MIN(ref1)
-    case 6:
-      return PRODUCT(ref1)
-    case 7:
-      return statistical.STDEV.S(ref1)
-    case 8:
-      return statistical.STDEV.P(ref1)
-    case 9:
-      return SUM(ref1)
-    case 10:
-      return statistical.VAR.S(ref1)
-    case 11:
-      return statistical.VAR.P(ref1)
-    case 12:
-      return statistical.MEDIAN(ref1)
-    case 13:
-      return statistical.MODE.SNGL(ref1)
-    case 14:
-      return statistical.LARGE(ref1, ref2)
-    case 15:
-      return statistical.SMALL(ref1, ref2)
-    case 16:
-      return statistical.PERCENTILE.INC(ref1, ref2)
-    case 17:
-      return statistical.QUARTILE.INC(ref1, ref2)
-    case 18:
-      return statistical.PERCENTILE.EXC(ref1, ref2)
-    case 19:
-      return statistical.QUARTILE.EXC(ref1, ref2)
-  }
+    return calculateByNumber(functionNumber, [ref1, ...refs], { ignoreErrors: [2, 3, 6, 7].includes(option) })
+  })
 }
 
 /**
@@ -359,24 +333,23 @@ export function BASE(number, radix, min_length) {
  * @returns
  */
 export function CEILING(number, significance) {
-  number = utils.parseNumber(number)
-  significance = utils.parseNumber(significance)
+  number = toNumber(number)
+  significance = toNumber(significance)
 
-  const anyError = utils.anyError(number, significance)
+  const someError = utils.anyError(number, significance)
 
-  if (anyError) {
-    return anyError
-  }
-
-  if (significance === 0) {
-    return 0
+  if (someError) {
+    return someError
   }
 
   if (number > 0 && significance < 0) {
     return error.num
   }
 
-  return Math.ceil(number / significance) * significance
+  // two negative numbers round away from zero
+  return significance < 0
+    ? 0 - roundToMultiple(-number, -significance, Math.ceil)
+    : roundToMultiple(number, significance, Math.ceil)
 }
 
 /**
@@ -389,34 +362,21 @@ export function CEILING(number, significance) {
  * @param {*} [mode] Optional. For negative numbers, controls whether Number is rounded toward or away from zero.
  * @returns
  */
-CEILING.MATH = (number, significance, mode = 0) => {
-  if (significance === undefined) {
-    significance = number > 0 ? 1 : -1
+CEILING.MATH = (number, significance = 1, mode = 0) => {
+  number = toNumber(number)
+  significance = toNumber(significance)
+  mode = toNumber(mode)
+
+  const someError = utils.anyError(number, significance, mode)
+
+  if (someError) {
+    return someError
   }
 
-  number = utils.parseNumber(number)
-  significance = utils.parseNumber(significance)
-  mode = utils.parseNumber(mode)
-
-  const anyError = utils.anyError(number, significance, mode)
-
-  if (anyError) {
-    return anyError
-  }
-
-  if (significance === 0) {
-    return 0
-  }
-
-  significance = Math.abs(significance)
-
-  if (mode === 0) {
-    return Math.ceil(number / significance) * significance
-  } else {
-    return number > 0
-      ? Math.ceil(number / significance) * significance
-      : Math.floor(number / significance) * significance
-  }
+  // with a mode a negative number rounds away from zero
+  return number < 0 && mode !== 0
+    ? 0 - roundToMultiple(-number, Math.abs(significance), Math.ceil)
+    : roundToMultiple(number, Math.abs(significance), Math.ceil)
 }
 
 /**
@@ -432,6 +392,21 @@ CEILING.PRECISE = (number, significance) => {
   return CEILING.MATH(number, significance)
 }
 
+// Every step is a number of combinations itself and so a whole number
+function countCombinations(number, chosen) {
+  const count = Math.min(chosen, number - chosen)
+  let result = 1
+
+  for (let i = 1; i <= count && result !== Infinity; i++) {
+    const factor = number - count + i
+    const next = (result * factor) / i
+
+    result = Number.isFinite(next) ? next : result * (factor / i)
+  }
+
+  return result
+}
+
 /**
  * Returns the number of combinations for a given number of objects.
  *
@@ -442,19 +417,22 @@ CEILING.PRECISE = (number, significance) => {
  * @returns
  */
 export function COMBIN(number, number_chosen) {
-  number = utils.parseNumber(number)
-  number_chosen = utils.parseNumber(number_chosen)
-  const anyError = utils.anyError(number, number_chosen)
+  number = utils.truncate(toNumber(number))
+  number_chosen = utils.truncate(toNumber(number_chosen))
 
-  if (anyError) {
-    return anyError
+  const someError = utils.anyError(number, number_chosen)
+
+  if (someError) {
+    return someError
   }
 
-  if (number < number_chosen) {
+  if (number_chosen < 0 || number < number_chosen) {
     return error.num
   }
 
-  return FACT(number) / (FACT(number_chosen) * FACT(number - number_chosen))
+  const result = countCombinations(number, number_chosen)
+
+  return Number.isFinite(result) ? result : error.num
 }
 
 /**
@@ -467,19 +445,20 @@ export function COMBIN(number, number_chosen) {
  * @returns
  */
 export function COMBINA(number, number_chosen) {
-  number = utils.parseNumber(number)
-  number_chosen = utils.parseNumber(number_chosen)
-  const anyError = utils.anyError(number, number_chosen)
+  number = utils.truncate(toNumber(number))
+  number_chosen = utils.truncate(toNumber(number_chosen))
 
-  if (anyError) {
-    return anyError
+  const someError = utils.anyError(number, number_chosen)
+
+  if (someError) {
+    return someError
   }
 
-  if (number < number_chosen) {
+  if (number_chosen < 0 || number < number_chosen) {
     return error.num
   }
 
-  return number === 0 && number_chosen === 0 ? 1 : COMBIN(number + number_chosen - 1, number - 1)
+  return number === 0 ? 1 : COMBIN(number + number_chosen - 1, number - 1)
 }
 
 /**
@@ -767,16 +746,16 @@ export function FACTDOUBLE(number) {
  * @returns
  */
 export function FLOOR(number, significance) {
-  number = utils.parseNumber(number)
-  significance = utils.parseNumber(significance)
+  number = toNumber(number)
+  significance = toNumber(significance)
 
-  const anyError = utils.anyError(number, significance)
+  const someError = utils.anyError(number, significance)
 
-  if (anyError) {
-    return anyError
+  if (someError) {
+    return someError
   }
 
-  if (!significance) {
+  if (significance === 0) {
     return error.div0
   }
 
@@ -784,7 +763,10 @@ export function FLOOR(number, significance) {
     return error.num
   }
 
-  return Math.floor(number / significance) * significance
+  // two negative numbers round toward zero
+  return significance < 0
+    ? 0 - roundToMultiple(-number, -significance, Math.floor)
+    : roundToMultiple(number, significance, Math.floor)
 }
 
 // TODO: Verify
@@ -800,29 +782,20 @@ export function FLOOR(number, significance) {
  * @returns
  */
 FLOOR.MATH = (number, significance = 1, mode = 0) => {
-  number = utils.parseNumber(number)
-  significance = utils.parseNumber(significance)
-  mode = utils.parseNumber(mode)
+  number = toNumber(number)
+  significance = toNumber(significance)
+  mode = toNumber(mode)
 
-  const anyError = utils.anyError(number, significance, mode)
+  const someError = utils.anyError(number, significance, mode)
 
-  if (anyError) {
-    return anyError
+  if (someError) {
+    return someError
   }
 
-  if (significance === 0) {
-    return 0
-  }
-
-  significance = Math.abs(significance)
-
-  if (mode === 0) {
-    return Math.floor(number / significance) * significance
-  } else {
-    return number > 0
-      ? Math.floor(number / significance) * significance
-      : Math.ceil(number / significance) * significance
-  }
+  // with a mode a negative number rounds toward zero
+  return number < 0 && mode !== 0
+    ? 0 - roundToMultiple(-number, Math.abs(significance), Math.floor)
+    : roundToMultiple(number, Math.abs(significance), Math.floor)
 }
 
 // Deprecated
@@ -896,9 +869,8 @@ export function INT(number) {
   return Math.floor(number)
 }
 
-// TODO: verify
 export const ISO = {
-  CEILING: CEILING
+  CEILING: CEILING.PRECISE
 }
 
 /**
@@ -1010,6 +982,139 @@ export function LOG10(number) {
   return Math.log(number) / Math.log(10)
 }
 
+// Rows of a matrix argument; throws #VALUE! unless every cell is a number
+function numericMatrix(array) {
+  const rows = utils.toRows(array)
+  const invalid = rows.flat().find((value) => typeof value !== 'number')
+
+  if (invalid instanceof Error) {
+    throw invalid
+  }
+
+  if (
+    rows[0].length === 0 ||
+    rows.some((row) => row.length !== rows[0].length || row.some((value) => typeof value !== 'number'))
+  ) {
+    throw error.value
+  }
+
+  return rows
+}
+
+function squareMatrix(array) {
+  const rows = numericMatrix(array)
+
+  if (rows.length !== rows[0].length) {
+    throw error.value
+  }
+
+  return rows.map((row) => [...row])
+}
+
+// Moves the row with the largest value in a column to the diagonal; returns whether two rows changed places
+function pivot(rows, column) {
+  let best = column
+
+  for (let row = column + 1; row < rows.length; row++) {
+    if (Math.abs(rows[row][column]) > Math.abs(rows[best][column])) {
+      best = row
+    }
+  }
+
+  const moved = rows[best]
+  rows[best] = rows[column]
+  rows[column] = moved
+
+  return best !== column
+}
+
+/**
+ * Returns the matrix determinant of an array.
+ *
+ * Category: Math and trigonometry
+ *
+ * @param {*} array A numeric array with an equal number of rows and columns.
+ * @returns
+ */
+export function MDETERM(array) {
+  return aggregate(() => {
+    const rows = squareMatrix(array)
+    let determinant = 1
+
+    for (let column = 0; column < rows.length; column++) {
+      if (pivot(rows, column)) {
+        determinant = -determinant
+      }
+
+      const diagonal = rows[column][column]
+
+      if (diagonal === 0) {
+        return 0
+      }
+
+      determinant *= diagonal
+
+      for (let row = column + 1; row < rows.length; row++) {
+        const factor = rows[row][column] / diagonal
+
+        for (let k = column; k < rows.length; k++) {
+          rows[row][k] -= factor * rows[column][k]
+        }
+      }
+    }
+
+    return determinant
+  })
+}
+
+/**
+ * Returns the inverse matrix of an array.
+ *
+ * Category: Math and trigonometry
+ *
+ * @param {*} array A numeric array with an equal number of rows and columns.
+ * @returns
+ */
+export function MINVERSE(array) {
+  return utils.catchError(() => {
+    const rows = squareMatrix(array)
+    const size = rows.length
+
+    if (size * size > MAX_CELLS) {
+      return error.num
+    }
+
+    const largest = rows.flat().reduce((max, value) => Math.max(max, Math.abs(value)), 0)
+
+    // the unit matrix on the right becomes the inverse
+    rows.forEach((row, i) => row.push(...Array.from({ length: size }, (_, column) => (i === column ? 1 : 0))))
+
+    for (let column = 0; column < size; column++) {
+      pivot(rows, column)
+
+      const diagonal = rows[column][column]
+
+      if (Math.abs(diagonal) <= largest * 1e-15) {
+        return error.num
+      }
+
+      rows[column] = rows[column].map((value) => value / diagonal)
+
+      for (let row = 0; row < size; row++) {
+        const factor = rows[row][column]
+
+        if (row !== column && factor !== 0) {
+          for (let k = 0; k < 2 * size; k++) {
+            rows[row][k] -= factor * rows[column][k]
+          }
+        }
+      }
+    }
+
+    return rows.map((row) => row.slice(size).map((value) => (Math.abs(value) < 1e-15 ? 0 : value)))
+  })
+}
+
 /**
  * Returns the matrix product of two arrays. The result is an array with the same number of rows as array1 and the same number of columns as array2.
  *
@@ -1020,27 +1125,20 @@ export function LOG10(number) {
  * @returns
  */
 export function MMULT(array1, array2) {
-  if (
-    //Arguments are not arrays
-    !Array.isArray(array1) ||
-    !Array.isArray(array2) ||
-    // There are empty arrays
-    array1.some((el) => !el.length) ||
-    array2.some((el) => !el.length) ||
-    // Not all array elements are numbers
-    utils.flattenShallow(array1).some((el) => typeof el !== 'number') ||
-    utils.flattenShallow(array2).some((el) => typeof el !== 'number') ||
-    // Number of columns in array1 is different from the number of rows in array2
-    array1[0].length !== array2.length
-  ) {
-    return error.value
-  }
+  return utils.catchError(() => {
+    const rows = numericMatrix(array1)
+    const factors = numericMatrix(array2)
 
-  const matrix = Array(array1.length)
-    .fill(0)
-    .map(() => Array(array2[0].length).fill(0))
+    if (rows[0].length !== factors.length) {
+      return error.value
+    }
 
-  return matrix.map((row, i) => row.map((_, j) => array1[i].reduce((sum, el, k) => sum + el * array2[k][j], 0)))
+    if (rows.length * factors[0].length > MAX_CELLS) {
+      return error.num
+    }
+
+    return rows.map((row) => factors[0].map((_, column) => sum(row.map((value, k) => value * factors[k][column]))))
+  })
 }
 
 /**
@@ -1053,31 +1151,34 @@ export function MMULT(array1, array2) {
  * @returns
  */
 export function MOD(number, divisor) {
-  number = utils.parseNumber(number)
-  divisor = utils.parseNumber(divisor)
-  const anyError = utils.anyError(number, divisor)
+  number = toNumber(number)
+  divisor = toNumber(divisor)
 
-  if (anyError) {
-    return anyError
+  const someError = utils.anyError(number, divisor)
+
+  if (someError) {
+    return someError
   }
 
   if (divisor === 0) {
     return error.div0
   }
 
-  // Excel: MOD(number, divisor) takes the sign of the divisor.
-  // Use the native remainder and adjust its sign only when needed:
-  // Math.floor(number / divisor) is exact where Excel's MOD is not
-  // (1 / 0.1 is exactly 10 in floating point), so the floor formula
-  // wrongly returns exactly 0 for MOD(1, 0.1) and MOD(5.5, 0.1).
+  // the largest quotient Excel accepts
+  if (Math.abs(number / divisor) >= 1.1259e12) {
+    return error.num
+  }
+
+  // The native remainder is exact and has the sign of the number, that of Excel the sign of the divisor
   const remainder = number % divisor
 
   if (remainder === 0) {
-    // Avoid returning -0 for exact multiples such as MOD(-6, 3).
     return 0
   }
 
-  return remainder < 0 !== divisor < 0 ? remainder + divisor : remainder
+  const result = remainder < 0 === divisor < 0 ? remainder : remainder + divisor
+
+  return result === divisor ? 0 : result
 }
 
 /**
@@ -1090,23 +1191,20 @@ export function MOD(number, divisor) {
  * @returns
  */
 export function MROUND(number, multiple) {
-  number = utils.parseNumber(number)
-  multiple = utils.parseNumber(multiple)
-  const anyError = utils.anyError(number, multiple)
+  number = toStrictNumber(number)
+  multiple = toStrictNumber(multiple)
 
-  if (anyError) {
-    return anyError
-  }
+  const someError = utils.anyError(number, multiple)
 
-  if (number * multiple === 0) {
-    return 0
+  if (someError) {
+    return someError
   }
 
   if (number * multiple < 0) {
     return error.num
   }
 
-  return Math.round(number / multiple) * multiple
+  return Math.sign(number) * roundToMultiple(Math.abs(number), Math.abs(multiple), Math.round) + 0
 }
 
 /**
@@ -1117,22 +1215,30 @@ export function MROUND(number, multiple) {
  * @param {*} args number1, number2, ... Number1 is required, subsequent numbers are optional. 1 to 255 values for which you want the multinomial.
  * @returns
  */
-export function MULTINOMIAL() {
-  const args = utils.parseNumberArray(utils.flatten(arguments))
+export function MULTINOMIAL(...args) {
+  // the first argument is needed, later ones may be left empty
+  const numbers = [args[0], ...args.slice(1).filter((arg) => arg !== undefined)]
+    .flat(Infinity)
+    .map((value) => utils.truncate(toStrictNumber(value)))
+  const someError = numbers.find((number) => number instanceof Error)
 
-  if (args instanceof Error) {
-    return args
+  if (someError) {
+    return someError
+  }
+
+  if (numbers.some((number) => number < 0)) {
+    return error.num
   }
 
   let sum = 0
-  let divisor = 1
+  let result = 1
 
-  for (let i = 0; i < args.length; i++) {
-    sum += args[i]
-    divisor *= FACT(args[i])
+  for (const number of numbers) {
+    sum += number
+    result *= countCombinations(sum, number)
   }
 
-  return FACT(sum) / divisor
+  return Number.isFinite(result) ? result : error.num
 }
 
 /**
@@ -1148,19 +1254,23 @@ export function MUNIT(dimension) {
     return error.na
   }
 
-  dimension = parseInt(dimension)
+  const number = toNumber(dimension)
 
-  if (!dimension || dimension <= 0) {
+  if (number instanceof Error) {
+    return number
+  }
+
+  const size = Math.trunc(number)
+
+  if (size < 1) {
     return error.value
   }
 
-  return Array(dimension)
-    .fill(0)
-    .map(() => Array(dimension).fill(0))
-    .map((el, i) => {
-      el[i] = 1
-      return el
-    })
+  if (size * size > MAX_CELLS) {
+    return error.num
+  }
+
+  return Array.from({ length: size }, (_, row) => Array.from({ length: size }, (_, column) => (row === column ? 1 : 0)))
 }
 
 /**
@@ -1182,6 +1292,24 @@ export function ODD(number) {
   temp = temp & 1 ? temp : temp + 1
 
   return number >= 0 ? temp : -temp
+}
+
+/**
+ * Returns the share of a subset in the sum of all values.
+ *
+ * Category: Math and trigonometry
+ *
+ * @param {*} data_subset The values whose share you want.
+ * @param {*} data_all The values that make up the whole.
+ * @returns
+ */
+export function PERCENTOF(data_subset, data_all) {
+  return aggregate(() => {
+    const part = sum(rangeNumbers(data_subset))
+    const total = sum(rangeNumbers(data_all))
+
+    return total === 0 ? error.div0 : part / total
+  })
 }
 
 /**
@@ -1235,27 +1363,8 @@ export function POWER(number, power) {
  * @param {*} args number2, ... Optional. Additional numbers or ranges that you want to multiply, up to a maximum of 255 arguments.
  * @returns
  */
-export function PRODUCT() {
-  const flatArguments = utils.flatten(arguments)
-  const flatArgumentsDefined = flatArguments.filter((arg) => arg !== undefined && arg !== null)
-
-  if (flatArgumentsDefined.length === 0) {
-    return 0
-  }
-
-  const args = utils.parseNumberArray(flatArgumentsDefined)
-
-  if (args instanceof Error) {
-    return args
-  }
-
-  let result = 1
-
-  for (let i = 0; i < args.length; i++) {
-    result *= args[i]
-  }
-
-  return result
+export function PRODUCT(...args) {
+  return aggregate(() => product(collectNumbers(args)))
 }
 
 /**
@@ -1392,63 +1501,20 @@ export function ROMAN(number, form = 0) {
   return roman
 }
 
-/**
- * Multiplies a number by 10 to the power of exponent by moving the decimal point in its string form.
- * Numbers that JavaScript writes in exponent form (below 1e-6 or from 1e21) keep their own exponent.
- *
- * @param {number} number The number to shift.
- * @param {number} exponent The power of 10.
- * @returns {number}
- */
-function shiftDecimal(number, exponent) {
-  const [mantissa, numberExponent = 0] = String(number).split('e')
+// Shared implementation of ROUND, ROUNDDOWN, ROUNDUP and TRUNC
+function roundNumber(number, num_digits, round) {
+  number = toNumber(number)
+  num_digits = toNumber(num_digits)
 
-  return Number(mantissa + 'e' + (Number(numberExponent) + exponent))
-}
+  const someError = utils.anyError(number, num_digits)
 
-/**
- * The core logic for all Excel rounding functions.
- * Applies the specific Math strategy (round/ceil/floor) to the absolute value.
- *
- * @param {*} number The number that you want to round.
- * @param {*} num_digits The number of digits to which you want to round the number argument.
- * @param {*} roundFn The specific rounding function to apply (Math.round, Math.ceil, Math.floor).
- * @returns
- */
-function roundBase(number, num_digits, roundFn) {
-  number = utils.parseNumber(number)
-  num_digits = utils.parseNumber(num_digits)
-
-  const anyError = utils.anyError(number, num_digits)
-
-  if (anyError) {
-    return anyError
+  if (someError) {
+    return someError
   }
 
-  num_digits = Math.trunc(num_digits)
+  const rounded = roundDecimals(number, num_digits, round)
 
-  // Strip sign (Work with absolute value for symmetric behavior)
-  const sign = number >= 0 ? 1 : -1
-  const val = Math.abs(number)
-
-  // Shift the decimal point using scientific notation strings.
-  // Use strings because standard math (e.g., 1.005 * 100) introduces
-  // artifacts like 100.499999... which rounds incorrectly.
-  const scaled = shiftDecimal(val, num_digits)
-
-  // More digits than a number can hold: there is nothing to round
-  if (!isFinite(scaled)) {
-    return number
-  }
-
-  // Apply the specific rounding strategy (round, floor, or ceil)
-  const shifted = roundFn(scaled)
-
-  // Shift back
-  const rounded = shiftDecimal(shifted, -num_digits)
-
-  // Restore sign
-  return rounded * sign
+  return Number.isFinite(rounded) ? rounded : error.num
 }
 
 /**
@@ -1461,7 +1527,7 @@ function roundBase(number, num_digits, roundFn) {
  * @returns
  */
 export function ROUND(number, num_digits) {
-  return roundBase(number, num_digits, Math.round)
+  return roundNumber(number, num_digits, Math.round)
 }
 
 /**
@@ -1474,7 +1540,7 @@ export function ROUND(number, num_digits) {
  * @returns
  */
 export function ROUNDDOWN(number, num_digits) {
-  return roundBase(number, num_digits, Math.floor)
+  return roundNumber(number, num_digits, Math.floor)
 }
 
 /**
@@ -1487,7 +1553,7 @@ export function ROUNDDOWN(number, num_digits) {
  * @returns
  */
 export function ROUNDUP(number, num_digits) {
-  return roundBase(number, num_digits, Math.ceil)
+  return roundNumber(number, num_digits, Math.ceil)
 }
 
 /**
@@ -1671,60 +1737,14 @@ export function SQRTPI(number) {
  * @param {*} ref1 The first named range or reference for which you want the subtotal.
  * @returns
  */
-export function SUBTOTAL(function_num, ref1) {
-  function_num = utils.parseNumber(function_num)
+export function SUBTOTAL(function_num, ...refs) {
+  return aggregate(() => {
+    const functionNumber = Math.trunc(numberOf(function_num))
+    // the numbers from 101 leave out hidden rows, of which nothing is known here
+    const calculation = functionNumber > 100 ? functionNumber - 100 : functionNumber
 
-  if (function_num instanceof Error) {
-    return function_num
-  }
-
-  switch (function_num) {
-    case 1:
-      return statistical.AVERAGE(ref1)
-    case 2:
-      return statistical.COUNT(ref1)
-    case 3:
-      return statistical.COUNTA(ref1)
-    case 4:
-      return statistical.MAX(ref1)
-    case 5:
-      return statistical.MIN(ref1)
-    case 6:
-      return PRODUCT(ref1)
-    case 7:
-      return statistical.STDEV.S(ref1)
-    case 8:
-      return statistical.STDEV.P(ref1)
-    case 9:
-      return SUM(ref1)
-    case 10:
-      return statistical.VAR.S(ref1)
-    case 11:
-      return statistical.VAR.P(ref1)
-    // no hidden values for us
-    case 101:
-      return statistical.AVERAGE(ref1)
-    case 102:
-      return statistical.COUNT(ref1)
-    case 103:
-      return statistical.COUNTA(ref1)
-    case 104:
-      return statistical.MAX(ref1)
-    case 105:
-      return statistical.MIN(ref1)
-    case 106:
-      return PRODUCT(ref1)
-    case 107:
-      return statistical.STDEV.S(ref1)
-    case 108:
-      return statistical.STDEV.P(ref1)
-    case 109:
-      return SUM(ref1)
-    case 110:
-      return statistical.VAR.S(ref1)
-    case 111:
-      return statistical.VAR.P(ref1)
-  }
+    return calculation > 11 ? error.value : calculateByNumber(calculation, refs)
+  })
 }
 
 /**
@@ -1734,32 +1754,8 @@ export function SUBTOTAL(function_num, ref1) {
  *
  * @returns
  */
-export function SUM() {
-  let result = 0
-
-  utils.arrayEach(utils.argsToArray(arguments), (value) => {
-    if (result instanceof Error) {
-      return false
-    } else if (value instanceof Error) {
-      result = value
-    } else if (typeof value === 'number') {
-      result += value
-    } else if (typeof value === 'string') {
-      const parsed = parseFloat(value)
-
-      !isNaN(parsed) && (result += parsed)
-    } else if (Array.isArray(value)) {
-      const inner_result = SUM.apply(null, value)
-
-      if (inner_result instanceof Error) {
-        result = inner_result
-      } else {
-        result += inner_result
-      }
-    }
-  })
-
-  return result
+export function SUM(...args) {
+  return aggregate(() => sumCancelled(collectNumbers(args)))
 }
 
 /**
@@ -1827,65 +1823,42 @@ export function SUMIFS() {
  *
  * @returns
  */
-export function SUMPRODUCT() {
-  if (!arguments || arguments.length === 0) {
-    return error.value
-  }
+export function SUMPRODUCT(...arrays) {
+  return aggregate(() => {
+    if (arrays.length === 0) {
+      return error.value
+    }
 
-  const arrays = arguments.length + 1
-  let result = 0
-  let product
-  let k
-  let _i
-  let _ij
+    const grids = arrays.map(utils.toRows)
+    const [first] = grids
 
-  for (let i = 0; i < arguments[0].length; i++) {
-    if (!(arguments[0][i] instanceof Array)) {
-      product = 1
+    if (grids.some((grid) => grid.length !== first.length || grid.some((row) => row.length !== first[0].length))) {
+      return error.value
+    }
 
-      for (k = 1; k < arrays; k++) {
-        const _i_arg = arguments[k - 1][i]
+    let total = 0
 
-        if (_i_arg instanceof Error) {
-          return _i_arg
-        }
+    for (let row = 0; row < first.length; row++) {
+      for (let column = 0; column < first[0].length; column++) {
+        let factor = 1
 
-        _i = utils.parseNumber(_i_arg)
+        for (const grid of grids) {
+          const value = grid[row][column]
 
-        if (_i instanceof Error) {
-          return _i
-        }
-
-        product *= _i
-      }
-
-      result += product
-    } else {
-      for (let j = 0; j < arguments[0][i].length; j++) {
-        product = 1
-
-        for (k = 1; k < arrays; k++) {
-          const _ij_arg = arguments[k - 1][i][j]
-
-          if (_ij_arg instanceof Error) {
-            return _ij_arg
+          if (value instanceof Error) {
+            return value
           }
 
-          _ij = utils.parseNumber(_ij_arg)
-
-          if (_ij instanceof Error) {
-            return _ij
-          }
-
-          product *= _ij
+          // anything but a number counts as 0
+          factor *= typeof value === 'number' ? value : 0
         }
 
-        result += product
+        total += factor
       }
     }
-  }
 
-  return result
+    return total
+  })
 }
 
 /**
@@ -1896,21 +1869,8 @@ export function SUMPRODUCT() {
  * @param {*} args number1, number2, ... Number1 is required, subsequent numbers are optional. 1 to 255 arguments for which you want the sum of the squares. You can also use a single array or a reference to an array instead of arguments separated by commas.
  * @returns
  */
-export function SUMSQ() {
-  const numbers = utils.parseNumberArray(utils.flatten(arguments))
-
-  if (numbers instanceof Error) {
-    return numbers
-  }
-
-  let result = 0
-  const length = numbers.length
-
-  for (let i = 0; i < length; i++) {
-    result += information.ISNUMBER(numbers[i]) ? numbers[i] * numbers[i] : 0
-  }
-
-  return result
+export function SUMSQ(...args) {
+  return aggregate(() => sum(collectNumbers(args).map((number) => number * number)))
 }
 
 /**
@@ -2043,5 +2003,5 @@ export function TANH(number) {
  * @returns
  */
 export function TRUNC(number, num_digits) {
-  return roundBase(number, num_digits, Math.floor)
+  return roundNumber(number, num_digits, Math.floor)
 }

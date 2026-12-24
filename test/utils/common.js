@@ -248,6 +248,34 @@ describe('Utils => Common', () => {
       it('should force an array in case of single value', () => {
         expect(utils.flattenShallow('not array')).to.deep.equal(['not array'])
       })
+
+      it('should keep the order of values in nested and mixed shapes', () => {
+        expect(utils.flattenShallow([[1, [2, [3]]], 4])).to.deep.equal([1, [2, [3]], 4])
+        expect(utils.flattenShallow([1, [2, 3], 4])).to.deep.equal([1, 2, 3, 4])
+        expect(utils.flattenShallow([[], [1], [], [[], 2], []])).to.deep.equal([1, [], 2])
+        expect(utils.flattenShallow([null, [undefined, 'a'], 0])).to.deep.equal([null, undefined, 'a', 0])
+      })
+
+      it('should return a single element as is and throw on an empty array', () => {
+        expect(utils.flattenShallow([5])).to.equal(5)
+        expect(utils.flattenShallow([[1, 2]])).to.deep.equal([1, 2])
+        expect(() => utils.flattenShallow([])).to.throw(TypeError)
+      })
+
+      it('should leave its input alone', () => {
+        const array = [[1, 2], 3]
+
+        expect(utils.flatten(array)).to.deep.equal([1, 2, 3])
+        expect(array).to.deep.equal([[1, 2], 3])
+      })
+
+      it('should flatten a range of many rows', () => {
+        const range = Array.from({ length: 50000 }, (_, row) => [row, row, row, row])
+        const flat = utils.flatten(range)
+
+        expect(flat.length).to.equal(200000)
+        expect(flat[199999]).to.equal(49999)
+      })
     })
   })
 

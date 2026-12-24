@@ -494,15 +494,19 @@ BINOM.INV = function (trials, probability_s, alpha) {
     return error.num
   }
 
-  // A probability that equals alpha in exact arithmetic may be one rounding step below it
-  const target = alpha * (1 - 1e-14)
+  // A probability that equals alpha in exact arithmetic may be one rounding step beside it
+  const isReached = (successes) => {
+    const { lower, upper } = binomialTails(successes, trials, probability_s)
+
+    return alpha > 0.5 ? upper <= (1 - alpha) * (1 + 1e-14) : lower >= alpha * (1 - 1e-14)
+  }
   let low = 0
   let high = trials
 
   while (low < high) {
     const middle = Math.floor((low + high) / 2)
 
-    if (binomialTails(middle, trials, probability_s).lower >= target) {
+    if (isReached(middle)) {
       high = middle
     } else {
       low = middle + 1
@@ -2121,7 +2125,8 @@ function percentRank(array, x, significance, shareOf) {
 
   const upper = numbers[next]
   const lower = numbers[next - 1]
-  const rank = upper === x ? next : numbers.indexOf(lower) + (x - lower) / (upper - lower)
+  // Between two values the rank runs from the last of the smaller ones to the first of the larger ones
+  const rank = upper === x ? next : next - 1 + (x - lower) / (upper - lower)
 
   return roundDecimals(shareOf(rank, numbers.length), significance, Math.floor)
 }

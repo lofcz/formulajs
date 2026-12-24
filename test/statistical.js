@@ -119,6 +119,8 @@ describe('Statistical', () => {
   it('BINOM.INV', () => {
     expect(statistical.BINOM.INV(6, 0.5, 0.75)).to.equal(4)
     expect(statistical.BINOM.INV(6, 'invalid', 0.75)).to.equal(error.value)
+    expect(statistical.BINOM.INV(100, 0.3, 1)).to.equal(100)
+    expect(statistical.BINOM.INV(1e300, 0.3, 0.5)).to.equal(error.num)
   })
 
   it('CHISQ.DIST', () => {
@@ -493,6 +495,8 @@ describe('Statistical', () => {
   it('GAMMALN', () => {
     expect(statistical.GAMMALN(4)).to.approximately(1.7917594692280547, 1e-9)
     expect(statistical.GAMMALN('invalid')).to.equal(error.value)
+    expect(statistical.GAMMALN(1)).to.equal(0)
+    expect(statistical.GAMMALN(2)).to.equal(0)
   })
 
   it('GAMMALN.PRECISE', () => {
@@ -928,6 +932,9 @@ describe('Statistical', () => {
     expect(statistical.PERCENTRANK.INC([1, 2, 3, 4], 3, 2)).to.approximately(0.66, 1e-9)
     expect(statistical.PERCENTRANK.INC([1, 2, 3, 4], 4, 2)).to.equal(1)
     expect(statistical.PERCENTRANK.INC([1, 2, 3, 4], 'invalid', 2)).to.equal(error.value)
+    // from the last 1 to the first 5
+    expect(statistical.PERCENTRANK.INC([1, 1, 5, 5, 7.5], 3)).to.equal(0.375)
+    expect(statistical.PERCENTRANK.INC([1, 1, 5, 5, 7.5], 5)).to.equal(0.5)
   })
 
   it('PERMUT', () => {

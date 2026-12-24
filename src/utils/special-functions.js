@@ -68,6 +68,10 @@ function stirlingError(x) {
 
 /** ln |Γ(x)|. */
 export function logGamma(x) {
+  if (x === 1 || x === 2) {
+    return 0
+  }
+
   // the product below would leave the range of numbers
   if (x > 0 && x < 1e-300) {
     return -Math.log(x)

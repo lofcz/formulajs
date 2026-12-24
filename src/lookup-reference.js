@@ -507,6 +507,7 @@ export function HSTACK(...arrays) {
  - If array has more than one row and more than one column, and only row_num or column_num is used, INDEX returns an array of the entire row or column in array.
  * @param {*} row_num Required, unless column_num is present. Selects the row in array from which to return a value. If row_num is omitted, column_num is required.
  * @param {*} [column_num] Optional. Selects the column in array from which to return a value. If column_num is omitted, row_num is required.
+ * @param {*} [area_num] Optional. The area of a reference with several areas; only 1 is supported.
  * @returns
  */
 export function INDEX(array, row_num, column_num, area_num) {

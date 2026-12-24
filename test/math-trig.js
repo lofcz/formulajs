@@ -1392,4 +1392,25 @@ describe('Math & Trig', () => {
     expect(mathTrig.TRUNC(8.9, 1000000)).to.equal(8.9)
     expect(mathTrig.TRUNC(9e307, 2)).to.equal(9e307)
   })
+
+  // recorded in Excel
+  it('MOD with remainders below the smallest normal number', () => {
+    expect(mathTrig.MOD(1.335044315104321e-307, 4.450147717014403e-308)).to.equal(error.num)
+    expect(mathTrig.MOD(-1.335044315104321e-307, 4.450147717014403e-308)).to.equal(4.450147717014405e-308)
+    expect(mathTrig.MOD(-9.332636324099305e-302, 9.332636185032189e-302)).to.be.below(9.332636185032189e-302)
+    expect(mathTrig.MOD(-9.332637306260813e-302, 9.332636193723884e-302)).to.equal(error.num)
+    expect(mathTrig.MOD(-6.11623645023382e-297, 9.113902524445497e-305)).to.equal(error.num)
+    expect(mathTrig.MOD(-6.1162363590947954e-297, 9.113902524445497e-305)).to.be.below(9.113902524445497e-305)
+  })
+
+  // recorded in Excel
+  it('missing elements and an empty cell on its own', () => {
+    expect(mathTrig.SUM([[undefined, 3]])).to.equal(error.na)
+    expect(mathTrig.SUM([[null, 3]])).to.equal(3)
+    expect(mathTrig.PRODUCT([[undefined, 3]])).to.equal(error.na)
+    expect(mathTrig.AGGREGATE(14, 6, [[undefined, 3]], 1)).to.equal(error.na)
+    expect(mathTrig.SUBTOTAL(9, [[undefined, 3]])).to.equal(3)
+    expect(mathTrig.SUMPRODUCT(null)).to.equal(error.value)
+    expect(mathTrig.SUMPRODUCT([[null], [null]])).to.equal(0)
+  })
 })

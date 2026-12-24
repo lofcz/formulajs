@@ -4,6 +4,8 @@ import {
   aggregate,
   calculateByNumber,
   collectNumbers,
+  isEmptyCell,
+  MIN_NORMAL,
   numberOf,
   product,
   rangeNumbers,
@@ -47,8 +49,6 @@ function calculate(number, fn) {
 }
 
 const MAX_DIGITS = 255
-const MIN_NORMAL = 2 ** -1022
-
 const ROMAN_CHARACTERS = 'MDCLXVI'
 const ROMAN_VALUES = [1000, 500, 100, 50, 10, 5, 1]
 
@@ -927,6 +927,25 @@ export function MMULT(array1, array2) {
 }
 
 /**
+ * MOD for a remainder below the smallest normal number whose sign is not that of the divisor. Excel multiplies the
+ * quotient by the divisor in two halves of their digits. It gives up where a half of the divisor is subnormal itself or
+ * the quotient has two halves, and it loses the sign of the smallest remainders.
+ */
+function addSubnormal(remainder, quotient, divisor) {
+  const exponent = Math.floor(Math.log2(Math.abs(divisor)))
+  const lowHalf = Math.abs(divisor) % 2 ** Math.max(exponent - 25, -1074)
+
+  if (quotient !== 0 && ((lowHalf !== 0 && lowHalf < MIN_NORMAL) || Math.abs(quotient) >= 2 ** 26)) {
+    return error.num
+  }
+
+  const size = Math.abs(remainder)
+  const result = Math.abs(divisor) + (size <= 2 ** -1027 ? size : -size)
+
+  return result === Math.abs(divisor) ? 0 : result * Math.sign(divisor)
+}
+
+/**
  * Returns the remainder from division.
  *
  * Category: Math and trigonometry
@@ -961,7 +980,17 @@ export function MOD(number, divisor) {
     return 0
   }
 
-  const result = remainder < 0 === divisor < 0 ? remainder : remainder + divisor
+  const isSubnormal = Math.abs(remainder) < MIN_NORMAL
+
+  if (remainder < 0 === divisor < 0) {
+    return isSubnormal ? error.num : remainder
+  }
+
+  if (isSubnormal) {
+    return addSubnormal(remainder, Math.trunc(number / divisor), divisor)
+  }
+
+  const result = remainder + divisor
 
   return result === divisor ? 0 : result
 }
@@ -1513,7 +1542,8 @@ export function SUMIFS(sum_range, ...criteria) {
  */
 export function SUMPRODUCT(...arrays) {
   return aggregate(() => {
-    if (arrays.length === 0) {
+    // an empty cell on its own is no array
+    if (arrays.length === 0 || (arrays.length === 1 && isEmptyCell(arrays[0]))) {
       return error.value
     }
 

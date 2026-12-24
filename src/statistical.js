@@ -6,6 +6,7 @@ import {
   collectNumbers,
   countNumbers,
   countValues,
+  isEmptyCell,
   largest,
   max,
   median,
@@ -136,6 +137,12 @@ function isDegrees(deg_freedom) {
 function rankIn(number, ref, order) {
   const value = numberOf(number)
   const numbers = rangeNumbers(ref)
+
+  // unlike elsewhere, a text that looks like a number is none here
+  if (typeof order === 'string') {
+    throw error.value
+  }
+
   const isAscending = numberOf(order) !== 0
 
   if (!numbers.includes(value)) {
@@ -146,6 +153,15 @@ function rankIn(number, ref, order) {
     better: numbers.filter((other) => (isAscending ? other < value : other > value)).length,
     equal: numbers.filter((other) => other === value).length
   }
+}
+
+// MODE leaves out the texts and logical values given directly, too, but takes no empty cell
+function modesOf(args) {
+  if (args.some(isEmptyCell)) {
+    throw error.value
+  }
+
+  return modes(collectNumbers(args.map((arg) => (arg === undefined || Array.isArray(arg) ? arg : [arg]))))
 }
 
 function gammaDensity(x, alpha, beta) {
@@ -1849,7 +1865,7 @@ export function MODE(...args) {
  * @returns
  */
 MODE.MULT = function (...args) {
-  return aggregate(() => modes(collectNumbers(args)).map((mode) => [mode]))
+  return aggregate(() => modesOf(args).map((mode) => [mode]))
 }
 
 /**
@@ -1861,7 +1877,7 @@ MODE.MULT = function (...args) {
  * @returns
  */
 MODE.SNGL = function (...args) {
-  return aggregate(() => modes(collectNumbers(args))[0])
+  return aggregate(() => modesOf(args)[0])
 }
 
 export const NEGBINOM = {}

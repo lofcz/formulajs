@@ -2697,6 +2697,12 @@ describe('Lookup Reference', () => {
       expect(lookup.LOOKUP('a', 'a')).to.equal('a')
     })
 
+    it('XLOOKUP and XMATCH find an empty cell when the lookup value is written empty', () => {
+      expect(lookup.XLOOKUP(undefined, [[1], [null], [3]], [[10], [20], [30]])).to.equal(20)
+      expect(lookup.XMATCH(undefined, [[1], [null]])).to.equal(2)
+      expect(lookup.XMATCH(null, [[1], [null]])).to.equal(error.na)
+    })
+
     it('VLOOKUP and MATCH search for the exact value when the last argument is written empty', () => {
       expect(
         lookup.VLOOKUP(

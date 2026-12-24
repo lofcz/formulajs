@@ -646,7 +646,8 @@ describe('Statistical', () => {
     })
 
     it('should ignore invalid values', () => {
-      expect(statistical.LARGE([1, 3, undefined, 5, 4], 1)).to.equal(5)
+      // recorded in Excel: an element missing from a calculated array is #N/A
+      expect(statistical.LARGE([1, 3, undefined, 5, 4], 1)).to.equal(error.na)
       expect(statistical.LARGE([1, 3, null, 5, 4], 1)).to.equal(5)
       expect(statistical.LARGE([1, 3, true, 5, 4], 1)).to.equal(5)
       expect(statistical.LARGE([1, 3, 'string', 5, 4], 1)).to.equal(5)
@@ -1353,5 +1354,52 @@ describe('Statistical', () => {
     expect(statistical.SKEW([1, null, 2])).to.equal(error.div0)
     expect(statistical.SKEW([4, 4, 4])).to.equal(error.div0)
     expect(statistical.SKEW.P([1, null, 2])).to.equal(error.div0)
+  })
+
+  // recorded in Excel
+  describe('values given directly and missing elements', () => {
+    it('reads one value like the array of it, but a text is #VALUE!', () => {
+      expect(statistical.LARGE('x', 2)).to.equal(error.value)
+      expect(statistical.LARGE('5', 2)).to.equal(error.num)
+      expect(statistical.SMALL(true, 1)).to.equal(1)
+      expect(statistical.PERCENTILE('5', 0.3)).to.equal(5)
+      expect(statistical.PERCENTILE('', 0.3)).to.equal(error.value)
+      expect(statistical.PERCENTILE([['5']], 0.3)).to.equal(error.num)
+      expect(statistical.PERCENTILE(null, 0.3)).to.equal(error.num)
+      expect(statistical.QUARTILE(true, 1)).to.equal(1)
+    })
+
+    it('RANK takes no text for the order', () => {
+      expect(statistical.RANK(3, [3, 1, 4], '5')).to.equal(error.value)
+      expect(statistical.RANK(3, [3, 1, 4], null)).to.equal(2)
+      expect(statistical.RANK(3, [3, 1, 4], true)).to.equal(2)
+    })
+
+    it('MODE leaves out texts and refuses an empty cell', () => {
+      expect(statistical.MODE('x')).to.equal(error.na)
+      expect(statistical.MODE([3, 1, 4, 1, 5], 'x')).to.equal(1)
+      expect(statistical.MODE([3, 1, 4, 1, 5], null)).to.equal(error.value)
+      expect(statistical.MODE([[null]])).to.equal(error.value)
+      expect(statistical.MODE([1, null, 1])).to.equal(1)
+    })
+
+    it('a missing element of a calculated array is #N/A, an empty cell is left out', () => {
+      const values = [[undefined, 3]]
+
+      for (const name of ['AVERAGE', 'AVERAGEA', 'MAX', 'MAXA', 'MIN', 'MINA', 'MEDIAN', 'VARPA', 'DEVSQ', 'GEOMEAN']) {
+        expect(statistical[name](values)).to.equal(error.na)
+        expect(statistical[name]([[null, 3]])).to.be.a('number')
+      }
+
+      expect(statistical.MAX(values, error.div0)).to.equal(error.na)
+      expect(statistical.COUNT(values)).to.equal(1)
+      expect(statistical.COUNTA(values)).to.equal(2)
+      expect(statistical.COUNTA([[null, 3]], null)).to.equal(1)
+    })
+
+    it('the mean of MEDIAN is 0 below the smallest normal number', () => {
+      expect(statistical.MEDIAN([4e-308, 0])).to.equal(0)
+      expect(statistical.MEDIAN([1.6e-308])).to.equal(1.6e-308)
+    })
   })
 })

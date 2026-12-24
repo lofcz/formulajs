@@ -2,6 +2,9 @@ import * as error from './error.js'
 import { toRows } from './common.js'
 import { makeCriteria } from './criteria.js'
 
+// the arguments are ranges, where nothing is missing, only empty
+const cellValue = (value) => value ?? null
+
 /** Cells of the form SUMIF takes: one range, one criterion and values that lie from the same corner on. */
 export function selectByCriterion(range, criterion, values) {
   const cells = toRows(range)
@@ -17,7 +20,7 @@ export function selectByCriterion(range, criterion, values) {
     })
   )
 
-  return selected
+  return selected.map(cellValue)
 }
 
 /** Cells of the form SUMIFS takes: any number of ranges of the shape of the values, each with its criterion. */
@@ -40,7 +43,7 @@ export function selectByCriteria(values, pairs) {
     conditions.push({ cells, matches: makeCriteria(pairs[i + 1]) })
   }
 
-  return targets.flatMap((row, i) =>
-    row.filter((_, j) => conditions.every(({ cells, matches }) => matches(cells[i][j])))
-  )
+  return targets
+    .flatMap((row, i) => row.filter((_, j) => conditions.every(({ cells, matches }) => matches(cells[i][j]))))
+    .map(cellValue)
 }

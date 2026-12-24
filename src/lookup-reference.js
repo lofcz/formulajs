@@ -30,6 +30,11 @@ function lookupValueOf(v) {
   return isBlank(s) ? '' : s
 }
 
+/** For XLOOKUP and XMATCH a value written empty stands for an empty cell. */
+function searchValueOf(v) {
+  return v === undefined ? null : lookupValueOf(v)
+}
+
 /** Mode argument: rounded down; an empty cell is 0, only omission is `def`. */
 function modeArg(v, def) {
   return v === undefined ? def : Math.floor(num(v))
@@ -1181,7 +1186,7 @@ export function XLOOKUP(lookup_value, lookup_array, return_array, if_not_found, 
     const vector = new LookupVector(vectorOf(la), lookup_value)
 
     return lift([lookup_value], (v) => {
-      const idx = vector.search(lookupValueOf(v), mm, sm)
+      const idx = vector.search(searchValueOf(v), mm, sm)
       if (idx < 0) {
         if (!isBlank(if_not_found)) {
           return if_not_found
@@ -1218,7 +1223,7 @@ export function XMATCH(lookup_value, lookup_array, match_mode, search_mode) {
     }
     const vector = new LookupVector(vec, lookup_value)
     return lift([lookup_value], (v) => {
-      const idx = vector.search(lookupValueOf(v), mm, sm)
+      const idx = vector.search(searchValueOf(v), mm, sm)
       return idx < 0 ? error.na : idx + 1
     })
   })

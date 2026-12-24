@@ -1307,6 +1307,14 @@ describe('Statistical', () => {
     expect(statistical.SKEW.P([1, null, 2])).to.equal(error.div0)
   })
 
+  it('gives #NUM! for a result beyond the range of numbers', () => {
+    expect(statistical.NORM.INV(1e-300, 1e16, 1.7e308)).to.equal(error.num)
+    expect(statistical.GAMMALN(1.7e308)).to.equal(error.num)
+    expect(statistical.POISSON.DIST(1.7e308, 1.7e308, false)).to.equal(error.num)
+    expect(statistical.TREND([[-1.7e308], [1e-300], [2]])[2][0]).to.equal(error.num)
+    expect(statistical.T.DIST.RT(1.96, 1.7e308)).to.approximately(0.0249979, 1e-7)
+  })
+
   // recorded in Excel
   describe('values given directly and missing elements', () => {
     it('reads one value like the array of it, but a text is #VALUE!', () => {

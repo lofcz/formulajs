@@ -59,10 +59,6 @@ function isOverflowing(rate, nper, pv, fv) {
   return rate !== 0 && Number.isFinite(growth) && !Number.isFinite((pv * growth + fv) / rate)
 }
 
-function finiteOrNum(number) {
-  return Number.isFinite(number) ? number : error.num
-}
-
 // Arguments of the functions Excel took over from the Analysis ToolPak: a logical value is no number there, and an
 // argument that is left out is #N/A
 function requiredNumber(value) {
@@ -509,7 +505,7 @@ export function ACCRINTM(issue, settlement, rate, par, basis) {
     return error.num
   }
 
-  return par * rate * yearFraction(issue, settlement, basis)
+  return utils.finiteOrNum(par * rate * yearFraction(issue, settlement, basis))
 }
 
 /**
@@ -823,13 +819,13 @@ export function CUMPRINC(rate, nper, pv, start_period, end, type) {
   const repaid = -pv / annuity(rate, nper)
 
   if (type === 0) {
-    return finiteOrNum(repaid * Math.pow(1 + rate, start_period - 1) * annuity(rate, end - start_period + 1))
+    return utils.finiteOrNum(repaid * Math.pow(1 + rate, start_period - 1) * annuity(rate, end - start_period + 1))
   }
 
   const first = Math.max(start_period, 2)
   const later = end < first ? 0 : repaid * Math.pow(1 + rate, first - 2) * annuity(rate, end - first + 1)
 
-  return finiteOrNum(start_period === 1 ? PMT(rate, nper, pv, 0, 1) + later : later)
+  return utils.finiteOrNum(start_period === 1 ? PMT(rate, nper, pv, 0, 1) + later : later)
 }
 
 /**
@@ -961,7 +957,7 @@ export function DISC(settlement, maturity, pr, redemption, basis) {
   pr = utils.parseNumber(pr)
   redemption = utils.parseNumber(redemption)
 
-  return (redemption - pr) / redemption / years
+  return utils.finiteOrNum((redemption - pr) / redemption / years)
 }
 
 /**
@@ -1002,7 +998,7 @@ export function DOLLARDE(fractional_dollar, fraction) {
   // The numerator takes as many decimal places as the denominator has digits
   const places = Math.pow(10, Math.ceil(Math.log10(fraction)))
 
-  return to15Digits(integer + ((fractional_dollar - integer) * places) / fraction)
+  return utils.finiteOrNum(to15Digits(integer + ((fractional_dollar - integer) * places) / fraction))
 }
 
 /**
@@ -1066,7 +1062,7 @@ export function DURATION(settlement, maturity, coupon, yld, frequency, basis) {
     return modified
   }
 
-  return finiteOrNum(modified * (1 + utils.parseNumber(yld) / parseFrequency(frequency)))
+  return utils.finiteOrNum(modified * (1 + utils.parseNumber(yld) / parseFrequency(frequency)))
 }
 
 /**
@@ -1096,7 +1092,7 @@ export function EFFECT(nominal_rate, npery) {
   npery = Math.trunc(npery)
 
   // Return effective annual interest rate
-  return finiteOrNum(Math.pow(1 + nominal_rate / npery, npery) - 1)
+  return utils.finiteOrNum(Math.pow(1 + nominal_rate / npery, npery) - 1)
 }
 
 /**
@@ -1168,14 +1164,14 @@ export function FV(rate, nper, payment, value, type) {
   }
 
   if (rate === 0) {
-    return -(value + payment * nper)
+    return utils.finiteOrNum(-(value + payment * nper))
   }
 
   const growth = Math.pow(1 + rate, nper)
   // Any type other than 0 stands for payments at the beginning of the period
   const due = type ? payment * (1 + rate) : payment
 
-  return finiteOrNum(-(value * growth + (due * (growth - 1)) / rate))
+  return utils.finiteOrNum(-(value * growth + (due * (growth - 1)) / rate))
 }
 
 /**
@@ -1212,7 +1208,7 @@ export function FVSCHEDULE(principal, schedule) {
   }
 
   // Return future value
-  return finiteOrNum(future)
+  return utils.finiteOrNum(future)
 }
 
 /**
@@ -1237,7 +1233,7 @@ export function INTRATE(settlement, maturity, investment, redemption, basis) {
   investment = utils.parseNumber(investment)
   redemption = utils.parseNumber(redemption)
 
-  return (redemption - investment) / investment / years
+  return utils.finiteOrNum((redemption - investment) / investment / years)
 }
 
 /**
@@ -1279,10 +1275,10 @@ export function IPMT(rate, per, nper, pv, fv, type) {
 
   // A payment made at the beginning of the first period bears no interest
   if (type) {
-    return per === 1 ? 0 : finiteOrNum((FV(rate, per - 2, payment, pv, 1) - payment) * rate)
+    return per === 1 ? 0 : utils.finiteOrNum((FV(rate, per - 2, payment, pv, 1) - payment) * rate)
   }
 
-  return finiteOrNum(FV(rate, per - 1, payment, pv, 0) * rate)
+  return utils.finiteOrNum(FV(rate, per - 1, payment, pv, 0) * rate)
 }
 
 /**
@@ -1453,7 +1449,7 @@ export function ISPMT(rate, per, nper, pv) {
   }
 
   // Return interest
-  return pv * rate * (per / nper - 1)
+  return utils.finiteOrNum(pv * rate * (per / nper - 1))
 }
 
 /**
@@ -1498,7 +1494,7 @@ export function MDURATION(settlement, maturity, coupon, yld, frequency, basis) {
 
   const { value, slope } = discountedPayments(schedule, (100 * coupon) / frequency, yld, 100)
 
-  return finiteOrNum(-slope / value)
+  return utils.finiteOrNum(-slope / value)
 }
 
 /**
@@ -1542,7 +1538,7 @@ export function MIRR(values, finance_rate, reinvest_rate) {
     return error.div0
   }
 
-  return finiteOrNum(Math.pow(receipts / costs, 1 / (n - 1)) - 1)
+  return utils.finiteOrNum(Math.pow(receipts / costs, 1 / (n - 1)) - 1)
 }
 
 /**
@@ -1609,7 +1605,7 @@ export function NPER(rate, pmt, pv, fv, type) {
 
   const payment = type ? pmt * (1 + rate) : pmt
 
-  return finiteOrNum(Math.log((payment - fv * rate) / (pv * rate + payment)) / Math.log(1 + rate))
+  return utils.finiteOrNum(Math.log((payment - fv * rate) / (pv * rate + payment)) / Math.log(1 + rate))
 }
 
 /**
@@ -1665,7 +1661,7 @@ export function NPV(rate, ...args) {
     }
   }
 
-  return finiteOrNum(value)
+  return utils.finiteOrNum(value)
 }
 
 /**
@@ -1714,7 +1710,7 @@ export function ODDFPRICE(settlement, maturity, issue, first_coupon, rate, yld, 
     return error.num
   }
 
-  return finiteOrNum(oddFirstPrice(schedule, rate, yld, redemption))
+  return utils.finiteOrNum(oddFirstPrice(schedule, rate, yld, redemption))
 }
 
 /**
@@ -1887,7 +1883,7 @@ export function PDURATION(rate, pv, fv) {
   }
 
   // Return number of periods
-  return (Math.log(fv) - Math.log(pv)) / Math.log1p(rate)
+  return utils.finiteOrNum((Math.log(fv) - Math.log(pv)) / Math.log1p(rate))
 }
 
 /**
@@ -1922,7 +1918,7 @@ export function PMT(rate, nper, pv, fv, type) {
   const payment = pv * rate + (pv + fv) / annuity(rate, nper)
 
   // Any type other than 0 stands for payments at the beginning of the period
-  return finiteOrNum(-(type ? payment / (1 + rate) : payment))
+  return utils.finiteOrNum(-(type ? payment / (1 + rate) : payment))
 }
 
 /**
@@ -1964,7 +1960,7 @@ export function PPMT(rate, per, nper, pv, fv, type) {
   }
 
   // The principal repaid grows by the rate from one period to the next
-  return finiteOrNum((-(pv + fv) / annuity(rate, nper)) * Math.pow(1 + rate, per - 1))
+  return utils.finiteOrNum((-(pv + fv) / annuity(rate, nper)) * Math.pow(1 + rate, per - 1))
 }
 
 /**
@@ -2010,14 +2006,14 @@ export function PRICE(settlement, maturity, rate, yld, redemption, frequency, ba
 
   // One coupon left is discounted by simple interest
   if (schedule.count === 1) {
-    return finiteOrNum((redemption + payment) / (1 + (yld / frequency) * schedule.toNext) - accrued)
+    return utils.finiteOrNum((redemption + payment) / (1 + (yld / frequency) * schedule.toNext) - accrued)
   }
 
   if (growthToMaturity(schedule, yld) === Infinity) {
     return error.num
   }
 
-  return finiteOrNum(discountedPayments(schedule, payment, yld, redemption).value - accrued)
+  return utils.finiteOrNum(discountedPayments(schedule, payment, yld, redemption).value - accrued)
 }
 
 /**
@@ -2042,7 +2038,7 @@ export function PRICEDISC(settlement, maturity, discount, redemption, basis) {
   discount = utils.parseNumber(discount)
   redemption = utils.parseNumber(redemption)
 
-  return redemption - discount * redemption * years
+  return utils.finiteOrNum(redemption - discount * redemption * years)
 }
 
 /**
@@ -2109,14 +2105,14 @@ export function PV(rate, per, pmt, fv, type) {
   }
 
   if (rate === 0) {
-    return -pmt * per - fv
+    return utils.finiteOrNum(-pmt * per - fv)
   }
 
   const growth = Math.pow(1 + rate, per)
   // Any type other than 0 stands for payments at the beginning of the period
   const due = type ? pmt * (1 + rate) : pmt
 
-  return finiteOrNum((((1 - growth) / rate) * due - fv) / growth)
+  return utils.finiteOrNum((((1 - growth) / rate) * due - fv) / growth)
 }
 
 /**
@@ -2220,7 +2216,7 @@ export function RRI(nper, pv, fv) {
   }
 
   // Return equivalent interest rate
-  return finiteOrNum(Math.pow(fv / pv, 1 / nper) - 1)
+  return utils.finiteOrNum(Math.pow(fv / pv, 1 / nper) - 1)
 }
 
 /**
@@ -2249,7 +2245,7 @@ export function SLN(cost, salvage, life) {
   }
 
   // Return straight-line depreciation
-  return (cost - salvage) / life
+  return utils.finiteOrNum((cost - salvage) / life)
 }
 
 /**
@@ -2288,7 +2284,7 @@ export function SYD(cost, salvage, life, per) {
   const digits = life * (life + 1)
 
   // Return sum-of-years' digits depreciation
-  return digits === Infinity ? error.div0 : finiteOrNum(((cost - salvage) * (life - per + 1) * 2) / digits)
+  return digits === Infinity ? error.div0 : utils.finiteOrNum(((cost - salvage) * (life - per + 1) * 2) / digits)
 }
 
 /**
@@ -2367,7 +2363,7 @@ export function TBILLYIELD(settlement, maturity, pr) {
 
   pr = utils.parseNumber(pr)
 
-  return ((100 - pr) / pr) * (360 / days)
+  return utils.finiteOrNum(((100 - pr) / pr) * (360 / days))
 }
 
 /**
@@ -2585,7 +2581,7 @@ export function XNPV(rate, values, dates) {
     result += amount / factor
   }
 
-  return finiteOrNum(result)
+  return utils.finiteOrNum(result)
 }
 
 /**
@@ -2627,7 +2623,7 @@ export function YIELD(settlement, maturity, rate, pr, redemption, frequency, bas
   }
 
   if (schedule.count === 1) {
-    return finiteOrNum(lastCouponYield(schedule, rate, pr, redemption))
+    return utils.finiteOrNum(lastCouponYield(schedule, rate, pr, redemption))
   }
 
   const payment = (100 * rate) / frequency
@@ -2658,7 +2654,7 @@ export function YIELDDISC(settlement, maturity, pr, redemption, basis) {
   pr = utils.parseNumber(pr)
   redemption = utils.parseNumber(redemption)
 
-  return (redemption - pr) / pr / years
+  return utils.finiteOrNum((redemption - pr) / pr / years)
 }
 
 /**

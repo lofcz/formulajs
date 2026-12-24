@@ -1304,4 +1304,11 @@ describe('Financial', () => {
     expect(financial.ODDFPRICE(...args, 'x', 0.0625, 100, 3, 1)).to.equal(error.value)
     expect(financial.ODDFYIELD(...args, error.na, 113.6, 100, true, 1)).to.equal(error.na)
   })
+
+  it('gives #NUM! for a result beyond the range of numbers', () => {
+    expect(financial.SLN(1e300, 1, 1e-300)).to.equal(error.num)
+    expect(financial.ISPMT(1.7e308, 1, 3, 1.7e308)).to.equal(error.num)
+    expect(financial.FV(0, 171, -1.7e308)).to.equal(error.num)
+    expect(financial.PDURATION(1e-320, 1, 3)).to.equal(error.num)
+  })
 })

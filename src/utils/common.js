@@ -85,3 +85,8 @@ export function parseNumber(value) {
 
   return Array.isArray(value) && value.length === 1 ? parseNumber(value[0]) : toNumber(value)
 }
+
+/** A result as a cell shows it: one beyond the range of numbers is #NUM!. */
+export function finiteOrNum(number) {
+  return Number.isFinite(number) ? number : error.num
+}

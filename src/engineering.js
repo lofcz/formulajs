@@ -107,7 +107,7 @@ function bessel(calculate, x, n, isPositive) {
 
     const result = calculate(n, x)
 
-    return Number.isFinite(result) ? result : error.num
+    return utils.finiteOrNum(result)
   })
 }
 
@@ -581,7 +581,7 @@ export function IMABS(inumber) {
     const { re, im } = complex.parseComplex(inumber)
     const size = Math.hypot(re, im)
 
-    return Number.isFinite(size) ? size : error.num
+    return utils.finiteOrNum(size)
   })
 }
 

@@ -316,8 +316,9 @@ export function COLUMN(reference, index) {
   }
 
   const rows = utils.toRows(reference)
+  const column = Math.trunc(index)
 
-  return index < rows[0].length ? rows.map((row) => [row[index]]) : error.ref
+  return column < rows[0].length ? rows.map((row) => [row[column]]) : error.ref
 }
 
 /**
@@ -711,7 +712,7 @@ export function ROW(reference, index) {
     return error.value
   }
 
-  return reference[index] ?? error.ref
+  return reference[Math.trunc(index)] ?? error.ref
 }
 
 /**
@@ -756,7 +757,7 @@ export function SEQUENCE(rows, columns, start, step) {
     for (let i = 0; i < r; i += 1) {
       const row = new Array(c)
       for (let j = 0; j < c; j += 1) {
-        row[j] = s + st * (i * c + j)
+        row[j] = utils.finiteOrNum(s + st * (i * c + j))
       }
       out[i] = row
     }

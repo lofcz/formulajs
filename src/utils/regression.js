@@ -1,5 +1,5 @@
 import * as error from './error.js'
-import { parseBool, toRows } from './common.js'
+import { finiteOrNum, parseBool, toRows } from './common.js'
 import { toNumber } from './convert.js'
 
 // Least squares for LINEST, LOGEST, TREND and GROWTH: a QR decomposition of the centred data that takes the longest
@@ -249,10 +249,6 @@ export function leastSquares(y, X, useConst) {
   }
 }
 
-function finiteOrNum(x) {
-  return Number.isFinite(x) ? x : error.num
-}
-
 /** LINEST/LOGEST output table. `transform` maps coefficients (exp for LOGEST). */
 function regressionTable(fit, useConst, stats, transform) {
   const { k } = fit
@@ -281,7 +277,7 @@ function regressionTable(fit, useConst, stats, transform) {
     seRow,
     pad([finiteOrNum(fit.r2), finiteOrNum(fit.sey)]),
     pad([finiteOrNum(fit.F), fit.df]),
-    pad([fit.ssreg, fit.ssresid])
+    pad([finiteOrNum(fit.ssreg), finiteOrNum(fit.ssresid)])
   ]
 }
 
@@ -311,7 +307,12 @@ export function linest(knownY, knownX, constArg, statsArg, log) {
   const stats = flag(statsArg, false)
   const y = log ? logValues(d.y) : d.y
   const fit = leastSquares(y, d.X, useConst)
-  return regressionTable(fit, useConst, stats, log ? Math.exp : (x) => x)
+  return regressionTable(fit, useConst, stats, log ? exponential : finiteOrNum)
+}
+
+/** A power of e as a cell of the result, #NUM! beyond the range of numbers. */
+function exponential(x) {
+  return finiteOrNum(Math.exp(x))
 }
 
 /** New x's for TREND/GROWTH as rows of variables plus the result shape. */
@@ -353,7 +354,7 @@ export function predict(knownY, knownX, newX, constArg, log) {
     for (let j = 0; j < d.k; j++) {
       v += fit.m[j] * p[j]
     }
-    return log ? Math.exp(v) : v
+    return log ? exponential(v) : finiteOrNum(v)
   })
   const out = []
   for (let r = 0; r < shape[0]; r++) {

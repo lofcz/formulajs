@@ -378,7 +378,7 @@ export function COMBIN(number, number_chosen) {
 
   const result = countCombinations(number, number_chosen)
 
-  return Number.isFinite(result) ? result : error.num
+  return utils.finiteOrNum(result)
 }
 
 /**
@@ -1041,7 +1041,7 @@ export function MULTINOMIAL(...args) {
     result *= countCombinations(sum, number)
   }
 
-  return Number.isFinite(result) ? result : error.num
+  return utils.finiteOrNum(result)
 }
 
 /**
@@ -1296,7 +1296,7 @@ function roundNumber(number, num_digits, round) {
 
   const rounded = roundDecimals(number, num_digits, round)
 
-  return Number.isFinite(rounded) ? rounded : error.num
+  return utils.finiteOrNum(rounded)
 }
 
 /**
@@ -1395,7 +1395,7 @@ export function SERIESSUM(x, n, m, coefficients) {
     result += list[i] * x ** (n + i * m)
   }
 
-  return Number.isFinite(result) ? result : error.num
+  return utils.finiteOrNum(result)
 }
 
 /**

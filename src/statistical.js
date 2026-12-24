@@ -60,10 +60,6 @@ import { T } from './text.js'
 // The number of objects PERMUT and PERMUTATIONA take stays below this
 const MAX_OBJECTS = 2147483647
 
-function finiteOrNum(number) {
-  return Number.isFinite(number) ? number : error.num
-}
-
 function meanOf(numbers) {
   return numbers.reduce((sum, number) => sum + number, 0) / numbers.length
 }
@@ -184,7 +180,7 @@ function fTails(x, deg_freedom1, deg_freedom2) {
 function fQuantile(probability, deg_freedom1, deg_freedom2, isUpper) {
   const { x, y } = betaQuantile(probability, deg_freedom1 / 2, deg_freedom2 / 2, isUpper)
 
-  return finiteOrNum((deg_freedom2 * x) / (deg_freedom1 * y))
+  return utils.finiteOrNum((deg_freedom2 * x) / (deg_freedom1 * y))
 }
 
 // Probabilities of at most and of more than `successes`
@@ -337,7 +333,7 @@ BETA.DIST = function (x, alpha, beta, cumulative, a, b) {
   const left = (x - a) / (b - a)
   const right = (b - x) / (b - a)
 
-  return finiteOrNum(
+  return utils.finiteOrNum(
     cumulative ? betaTails(left, right, alpha, beta).lower : betaDensity(left, right, alpha, beta) / (b - a)
   )
 }
@@ -377,7 +373,7 @@ BETA.INV = function (probability, alpha, beta, a, b) {
   const { x, y } = betaQuantile(probability, alpha, beta, false)
 
   // Measured from the nearer bound
-  return finiteOrNum(x < 0.5 ? a + x * (b - a) : b - y * (b - a))
+  return utils.finiteOrNum(x < 0.5 ? a + x * (b - a) : b - y * (b - a))
 }
 
 export const BINOM = {}
@@ -412,7 +408,7 @@ BINOM.DIST = function (number_s, trials, probability_s, cumulative) {
     return error.num
   }
 
-  return finiteOrNum(
+  return utils.finiteOrNum(
     cumulative
       ? binomialTails(number_s, trials, probability_s).lower
       : binomialDensity(number_s, trials, probability_s, 1 - probability_s)
@@ -456,13 +452,13 @@ BINOM.DIST.RANGE = function (trials, probability_s, number_s, number_s2) {
       result += binomialDensity(i, trials, probability_s, 1 - probability_s)
     }
 
-    return Math.min(1, result)
+    return utils.finiteOrNum(Math.min(1, result))
   }
 
   const below = binomialTails(number_s - 1, trials, probability_s)
   const upTo = binomialTails(number_s2, trials, probability_s)
 
-  return finiteOrNum(number_s > trials * probability_s ? below.upper - upTo.upper : upTo.lower - below.lower)
+  return utils.finiteOrNum(number_s > trials * probability_s ? below.upper - upTo.upper : upTo.lower - below.lower)
 }
 
 /**
@@ -490,6 +486,11 @@ BINOM.INV = function (trials, probability_s, alpha) {
   }
 
   if (trials < 0 || probability_s < 0 || probability_s > 1 || alpha < 0 || alpha > 1) {
+    return error.num
+  }
+
+  // Whole numbers beyond this have no next one
+  if (trials > Number.MAX_SAFE_INTEGER) {
     return error.num
   }
 
@@ -734,7 +735,7 @@ CONFIDENCE.NORM = function (alpha, standard_dev, size) {
     return error.num
   }
 
-  return (-normalQuantile(alpha / 2) * standard_dev) / Math.sqrt(size)
+  return utils.finiteOrNum((-normalQuantile(alpha / 2) * standard_dev) / Math.sqrt(size))
 }
 
 /**
@@ -769,7 +770,7 @@ CONFIDENCE.T = function (alpha, standard_dev, size) {
     return error.div0
   }
 
-  return finiteOrNum((tUpperInverse(alpha / 2, size - 1) * standard_dev) / Math.sqrt(size))
+  return utils.finiteOrNum((tUpperInverse(alpha / 2, size - 1) * standard_dev) / Math.sqrt(size))
 }
 
 /**
@@ -950,13 +951,13 @@ F.DIST = function (x, deg_freedom1, deg_freedom2, cumulative) {
   }
 
   if (cumulative) {
-    return finiteOrNum(fTails(x, deg_freedom1, deg_freedom2).lower)
+    return utils.finiteOrNum(fTails(x, deg_freedom1, deg_freedom2).lower)
   }
 
   const total = deg_freedom2 + deg_freedom1 * x
   const density = betaDensity((deg_freedom1 * x) / total, deg_freedom2 / total, deg_freedom1 / 2, deg_freedom2 / 2)
 
-  return finiteOrNum((density * deg_freedom1 * deg_freedom2) / total / total)
+  return utils.finiteOrNum((density * deg_freedom1 * deg_freedom2) / total / total)
 }
 
 /**
@@ -987,7 +988,7 @@ F.DIST.RT = function (x, deg_freedom1, deg_freedom2) {
     return error.num
   }
 
-  return finiteOrNum(fTails(x, deg_freedom1, deg_freedom2).upper)
+  return utils.finiteOrNum(fTails(x, deg_freedom1, deg_freedom2).upper)
 }
 
 /**
@@ -1092,7 +1093,7 @@ F.TEST = function (array1, array2) {
   const total = squares1 + squares2
   const { lower, upper } = betaTails(squares1 / total, squares2 / total, deg_freedom1 / 2, deg_freedom2 / 2)
 
-  return finiteOrNum(2 * Math.min(lower, upper))
+  return utils.finiteOrNum(2 * Math.min(lower, upper))
 }
 
 /**
@@ -1350,7 +1351,7 @@ export function GAMMA(number) {
     return invalid
   }
 
-  return finiteOrNum(gammaFunction(number))
+  return utils.finiteOrNum(gammaFunction(number))
 }
 
 /**
@@ -1383,7 +1384,7 @@ GAMMA.DIST = function (x, alpha, beta, cumulative) {
     return error.num
   }
 
-  return cumulative ? gammaTails(alpha, x / beta).lower : gammaDensity(x, alpha, beta)
+  return utils.finiteOrNum(cumulative ? gammaTails(alpha, x / beta).lower : gammaDensity(x, alpha, beta))
 }
 
 /**
@@ -1414,7 +1415,7 @@ GAMMA.INV = function (probability, alpha, beta) {
     return error.num
   }
 
-  return gammaQuantile(probability, alpha, false) * beta
+  return utils.finiteOrNum(gammaQuantile(probability, alpha, false) * beta)
 }
 
 /**
@@ -1441,7 +1442,7 @@ export function GAMMALN(x) {
     return error.num
   }
 
-  return logGamma(x)
+  return utils.finiteOrNum(logGamma(x))
 }
 
 /**
@@ -1601,7 +1602,7 @@ HYPGEOM.DIST = function (sample_s, number_sample, population_s, number_pop, cumu
   }
 
   if (!cumulative) {
-    return hypergeometricDensity(sample_s, number_sample, population_s, number_pop)
+    return utils.finiteOrNum(hypergeometricDensity(sample_s, number_sample, population_s, number_pop))
   }
 
   if (sample_s === most) {
@@ -1609,11 +1610,13 @@ HYPGEOM.DIST = function (sample_s, number_sample, population_s, number_pop, cumu
   }
 
   if (sample_s * number_pop <= number_sample * population_s) {
-    return hypergeometricTail(sample_s, number_sample, population_s, number_pop)
+    return utils.finiteOrNum(hypergeometricTail(sample_s, number_sample, population_s, number_pop))
   }
 
   // Above the mean the upper tail is the small one; it is counted by the members that are no successes
-  return 1 - hypergeometricTail(number_sample - sample_s - 1, number_sample, number_pop - population_s, number_pop)
+  return utils.finiteOrNum(
+    1 - hypergeometricTail(number_sample - sample_s - 1, number_sample, number_pop - population_s, number_pop)
+  )
 }
 
 /**
@@ -1764,7 +1767,7 @@ LOGNORM.INV = function (probability, mean, standard_dev) {
 
   const logarithm = NORM.INV(probability, mean, standard_dev)
 
-  return logarithm instanceof Error ? logarithm : finiteOrNum(Math.exp(logarithm))
+  return logarithm instanceof Error ? logarithm : utils.finiteOrNum(Math.exp(logarithm))
 }
 
 /**
@@ -1917,7 +1920,7 @@ NEGBINOM.DIST = function (number_f, number_s, probability_s, cumulative) {
     return error.num
   }
 
-  return finiteOrNum(
+  return utils.finiteOrNum(
     cumulative
       ? betaTails(probability_s, 1 - probability_s, number_s, number_f + 1).lower
       : (number_s / (number_s + number_f)) *
@@ -1990,7 +1993,7 @@ NORM.INV = function (probability, mean, standard_dev) {
     return error.num
   }
 
-  return mean + standard_dev * normalQuantile(probability)
+  return utils.finiteOrNum(mean + standard_dev * normalQuantile(probability))
 }
 
 NORM.S = {}
@@ -2192,7 +2195,7 @@ export function PERMUT(number, number_chosen) {
     result *= number - i
   }
 
-  return finiteOrNum(result)
+  return utils.finiteOrNum(result)
 }
 
 /**
@@ -2218,7 +2221,7 @@ export function PERMUTATIONA(number, number_chosen) {
     return error.num
   }
 
-  return finiteOrNum(number ** number_chosen)
+  return utils.finiteOrNum(number ** number_chosen)
 }
 
 /**
@@ -2286,7 +2289,7 @@ POISSON.DIST = function (x, mean, cumulative) {
     return error.num
   }
 
-  return cumulative ? gammaTails(x + 1, mean).upper : poissonDensity(x, mean)
+  return utils.finiteOrNum(cumulative ? gammaTails(x + 1, mean).upper : poissonDensity(x, mean))
 }
 
 /**
@@ -2615,7 +2618,7 @@ T.DIST = function (x, deg_freedom, cumulative) {
     return error.num
   }
 
-  return finiteOrNum(cumulative ? tUpper(-x, deg_freedom) : tDensity(x, deg_freedom))
+  return utils.finiteOrNum(cumulative ? tUpper(-x, deg_freedom) : tDensity(x, deg_freedom))
 }
 
 /**
@@ -2644,7 +2647,7 @@ T.DIST['2T'] = function (x, deg_freedom) {
     return error.num
   }
 
-  return finiteOrNum(2 * tUpper(x, deg_freedom))
+  return utils.finiteOrNum(2 * tUpper(x, deg_freedom))
 }
 
 /**
@@ -2673,7 +2676,7 @@ T.DIST.RT = function (x, deg_freedom) {
     return error.num
   }
 
-  return finiteOrNum(tUpper(x, deg_freedom))
+  return utils.finiteOrNum(tUpper(x, deg_freedom))
 }
 
 /**
@@ -2702,7 +2705,7 @@ T.INV = function (probability, deg_freedom) {
     return error.num
   }
 
-  return finiteOrNum(-tUpperInverse(probability, deg_freedom))
+  return utils.finiteOrNum(-tUpperInverse(probability, deg_freedom))
 }
 
 /**
@@ -2731,7 +2734,7 @@ T.INV['2T'] = function (probability, deg_freedom) {
     return error.num
   }
 
-  return finiteOrNum(tUpperInverse(probability / 2, deg_freedom))
+  return utils.finiteOrNum(tUpperInverse(probability / 2, deg_freedom))
 }
 
 // The algorithm can be found here:
@@ -2811,7 +2814,7 @@ T.TEST = function (array1, array2, tails, type) {
     t = (meanOf(array1) - meanOf(array2)) / Math.sqrt(variance)
   }
 
-  return Number.isFinite(t) ? finiteOrNum(tails * tUpper(Math.abs(t), deg_freedom)) : error.div0
+  return Number.isFinite(t) ? utils.finiteOrNum(tails * tUpper(Math.abs(t), deg_freedom)) : error.div0
 }
 
 // Re-export T with statistical methods
@@ -2970,7 +2973,7 @@ WEIBULL.DIST = function (x, alpha, beta, cumulative) {
 
   return cumulative
     ? -Math.expm1(-power)
-    : finiteOrNum((alpha / beta) * Math.pow(x / beta, alpha - 1) * Math.exp(-power))
+    : utils.finiteOrNum((alpha / beta) * Math.pow(x / beta, alpha - 1) * Math.exp(-power))
 }
 
 export const Z = {}
@@ -3015,5 +3018,5 @@ Z.TEST = function (array, x, sigma) {
     return error.div0
   }
 
-  return normalCdf((x - meanOf(array)) / (sigma / Math.sqrt(n)))
+  return utils.finiteOrNum(normalCdf((x - meanOf(array)) / (sigma / Math.sqrt(n))))
 }

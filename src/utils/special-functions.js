@@ -213,6 +213,9 @@ export function betaDensity(x, y, a, b) {
 
 // Continued fraction for the incomplete beta (modified Lentz).
 function betaFraction(x, a, b) {
+  if (Math.max(a, b) > 1e15) {
+    return NaN
+  }
   const tiny = 1e-300
   let c = 1
   let d = 1 - ((a + b) * x) / (a + 1)
@@ -360,6 +363,8 @@ export function normalQuantile(p) {
 function tTail(t, df) {
   const t2 = t * t
   if (t2 === Infinity) return 0
+  // from here on the difference to the normal distribution is below the last digit
+  if (df > 1e15) return normalCdf(-t)
   return betaTails(df / (df + t2), t2 / (df + t2), df / 2, 0.5).lower / 2
 }
 

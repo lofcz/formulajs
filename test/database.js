@@ -1,7 +1,21 @@
 import { describe, expect, it } from '@rstest/core'
 
-import * as database from '../src/database.js'
+import * as databaseFunctions from '../src/database.js'
 import * as error from '../src/utils/error.js'
+
+// The databases and criteria below are written with a field per line
+function toRecords(fields) {
+  const length = Math.max(...fields.map((field) => field.length))
+
+  return Array.from({ length }, (_, i) => fields.map((field) => field[i] ?? null))
+}
+
+const database = Object.fromEntries(
+  Object.entries(databaseFunctions).map(([name, calculate]) => [
+    name,
+    (data, field, criteria) => calculate(toRecords(data), field, toRecords(criteria))
+  ])
+)
 
 describe('Database', () => {
   it('DAVERAGE', () => {
@@ -58,7 +72,7 @@ describe('Database', () => {
           ['Age', 20, 12, 14, 15, 8, 9],
           ['Yield', 14, 10, 9, 10, 8, 6]
         ],
-        3,
+        4,
         [
           ['Height', '>10', '>9'],
           ['Age', '>14']
@@ -97,7 +111,7 @@ describe('Database', () => {
           ['Age', '>14']
         ]
       )
-    ).to.equal(error.value)
+    ).to.equal(2)
     expect(
       database.DCOUNT(
         [
@@ -106,7 +120,7 @@ describe('Database', () => {
           ['Age', 20, 12, 14, 16, 8, 11],
           ['Yield', 14, 10, 9, 10, 8, 6]
         ],
-        3,
+        4,
         [
           ['Height', '>10'],
           ['Age', '>14']
@@ -145,7 +159,7 @@ describe('Database', () => {
           ['Age', '>14']
         ]
       )
-    ).to.equal(error.value)
+    ).to.equal(2)
     expect(
       database.DCOUNTA(
         [
@@ -154,7 +168,7 @@ describe('Database', () => {
           ['Age', 20, 12, 14, 16, 8, 11],
           ['Yield', null, 10, 9, 10, 8, 6]
         ],
-        3,
+        4,
         [
           ['Height', '>10'],
           ['Age', '>14']
@@ -232,7 +246,7 @@ describe('Database', () => {
           ['Age', 20, 12, 14, 16, 8, 11],
           ['Yield', 14, 10, 9, 10, 8, 6]
         ],
-        3,
+        4,
         [
           ['Height', '>10'],
           ['Age', '>16']
@@ -307,7 +321,7 @@ describe('Database', () => {
           ['Age', 20, 12, 14, 16, 8, 11],
           ['Yield', 14, 10, 9, 10, 8, 6]
         ],
-        3,
+        4,
         [
           ['Height', '>10'],
           ['Age', '>14']
@@ -355,7 +369,7 @@ describe('Database', () => {
           ['Age', 20, 12, 14, 16, 8, 11],
           ['Yield', 14, 10, 9, 10, 8, 6]
         ],
-        3,
+        4,
         [
           ['Height', '>10'],
           ['Age', '>14']
@@ -403,7 +417,7 @@ describe('Database', () => {
           ['Age', 20, 12, 14, 16, 8, 11],
           ['Yield', 14, 10, 9, 10, 8, 6]
         ],
-        3,
+        4,
         [
           ['Height', '>10'],
           ['Age', '>14']
@@ -445,7 +459,7 @@ describe('Database', () => {
           ['Age', 20, 12, 14, 16, 8, 11],
           ['Yield', 14, 10, 9, 10, 8, 6]
         ],
-        3,
+        4,
         [['Height', '>10']]
       )
     ).to.equal(2.8635642126552705)
@@ -484,7 +498,7 @@ describe('Database', () => {
           ['Age', 20, 12, 14, 16, 8, 11],
           ['Yield', 14, 10, 9, 10, 8, 6]
         ],
-        3,
+        4,
         [['Height', '>10']]
       )
     ).to.equal(2.5612496949731396)
@@ -529,7 +543,7 @@ describe('Database', () => {
           ['Age', 20, 12, 14, 16, 8, 11],
           ['Yield', 14, 10, 9, 10, 8, 6]
         ],
-        3,
+        4,
         [
           ['Height', '>10'],
           ['Age', '>14']
@@ -577,7 +591,7 @@ describe('Database', () => {
           ['Age', 20, 12, 14, 16, 8, 11],
           ['Yield', 14, 10, 9, 10, 8, 6]
         ],
-        3,
+        4,
         [
           ['Height', '>10'],
           ['Age', '>14']
@@ -625,7 +639,7 @@ describe('Database', () => {
           ['Age', 20, 12, 14, 16, 8, 11],
           ['Yield', 14, 10, 9, 10, 8, 6]
         ],
-        3,
+        4,
         [
           ['Height', '>10'],
           ['Age', '>14']

@@ -119,7 +119,6 @@ export function ACOTH(number) {
   return calculate(number, (value) => Math.atanh(1 / value))
 }
 
-// TODO: use options
 /**
  * Returns an aggregate in a list or database.
  *
@@ -660,8 +659,6 @@ export function FLOOR(number, significance) {
     : roundToMultiple(number, significance, Math.floor)
 }
 
-// TODO: Verify
-
 /**
  * Rounds a number down, to the nearest integer or to the nearest multiple of significance.
  *
@@ -689,8 +686,6 @@ FLOOR.MATH = (number, significance = 1, mode = 0) => {
     : roundToMultiple(number, Math.abs(significance), Math.floor)
 }
 
-// Deprecated
-
 /**
  * Rounds a number the nearest integer or to the nearest multiple of significance. Regardless of the sign of the number, the number is rounded up.
  *
@@ -704,7 +699,6 @@ FLOOR.PRECISE = (number, significance) => {
   return FLOOR.MATH(number, significance)
 }
 
-// adapted http://rosettacode.org/wiki/Greatest_common_divisor#JavaScript
 // Numbers of GCD and LCM. The first argument is needed, later ones may be left empty. Empty cells do not count, but one
 // number has to be there.
 function divisorNumbers(args) {
@@ -1233,7 +1227,6 @@ export function RANDBETWEEN(bottom, top) {
   })
 }
 
-// TODO
 /**
  * Converts an arabic numeral to roman, as text.
  *

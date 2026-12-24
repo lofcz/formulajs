@@ -6,12 +6,6 @@ import { toNumber } from './convert.js'
 
 export const MAX_SERIAL = 2958465 // 9999-12-31
 
-export function daysInMonth(year, month) {
-  const isLeapYear = (year % 4 === 0 && year % 100 !== 0) || year % 400 === 0 || year === 1900
-
-  return [31, isLeapYear ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][month - 1]
-}
-
 /** Serial number of a date; months and days beyond their range roll over. */
 export function serialFromDate(year, month, day) {
   const days = Date.UTC(2000, (year - 2000) * 12 + month - 1, 1) / 86400000 + 25569

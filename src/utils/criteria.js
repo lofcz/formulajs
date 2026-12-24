@@ -1,5 +1,7 @@
 import { compareNumbers, compareTexts } from './compare.js'
 import { parseValueText, serialFromLocalDate } from './convert.js'
+import { foldCase } from './letter-case.js'
+import { to15Digits } from './rounding.js'
 import { createWildcardMatcher } from './wildcard.js'
 
 // Criteria of COUNTIF, SUMIF, the other functions of that kind and the database functions
@@ -31,15 +33,57 @@ function equalsNumber(cell, number) {
   return n !== undefined && compareNumbers(n, number) === 0
 }
 
+/** The value of a criterion: of an array the first, of a date its serial number. */
+function criterionValue(criteria) {
+  const c = [criteria].flat(Infinity)[0]
+  if (c instanceof Date) {
+    return serialFromLocalDate(c)
+  }
+  return isBlank(c) ? 0 : c // empty criteria cell acts as 0
+}
+
+function splitCriterion(text) {
+  const [, op, rhs] = /^(<=|>=|<>|<|>|=)?([\s\S]*)$/.exec(text)
+  return { op, rhs }
+}
+
+/** Key under which the cells that equal the same criterion coincide: a number by its 15 digits, a text in any case. */
+export function equalityKey(value) {
+  const number = cellNumber(value)
+  if (number !== undefined) {
+    return to15Digits(number)
+  }
+  return typeof value === 'string' ? `=${foldCase(value)}` : value
+}
+
+/**
+ * The equalityKey of the cells a criterion takes, or undefined for one that asks for more than that they equal a number,
+ * a logical value or a text without wildcards.
+ */
+export function equalityOf(criteria) {
+  const c = criterionValue(criteria)
+  if (typeof c !== 'string') {
+    return c instanceof Error ? undefined : equalityKey(c)
+  }
+  const { op = '=', rhs } = splitCriterion(c)
+  if (op !== '=' || rhs === '' || ERRORS.test(rhs)) {
+    return undefined
+  }
+  if (parseValueText(rhs) === undefined) {
+    const upper = rhs.toUpperCase()
+    if (upper === 'TRUE' || upper === 'FALSE') {
+      return upper === 'TRUE'
+    }
+    if (/[*?]/.test(rhs)) {
+      return undefined
+    }
+  }
+  return equalityKey(rhs)
+}
+
 /** Build a predicate for an Excel criteria value. */
 export function makeCriteria(criteria) {
-  let c = [criteria].flat(Infinity)[0]
-  if (c instanceof Date) {
-    c = serialFromLocalDate(c)
-  }
-  if (isBlank(c)) {
-    c = 0 // empty criteria cell acts as 0
-  }
+  const c = criterionValue(criteria)
   if (typeof c === 'number') {
     return (v) => equalsNumber(v, c)
   }
@@ -50,13 +94,11 @@ export function makeCriteria(criteria) {
     const { message } = c
     return (v) => v instanceof Error && v.message === message
   }
-  const str = String(c)
-  const m = /^(<=|>=|<>|<|>|=)?([\s\S]*)$/.exec(str)
-  const op = m[1] || '='
-  const rhs = m[2]
+  const { op: operator, rhs } = splitCriterion(String(c))
+  const op = operator || '='
 
   if (rhs === '') {
-    if (!m[1]) {
+    if (!operator) {
       return (v) => isBlank(v) || v === ''
     }
     if (op === '=') {

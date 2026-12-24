@@ -21,7 +21,12 @@ import {
   vectorOf
 } from './utils/arrays.js'
 import { toNumber } from './utils/convert.js'
-import { LookupVector, sortCompare } from './utils/lookup-vector.js'
+import { sortCompare, vectorIn } from './utils/lookup-vector.js'
+import { derive } from './utils/shared.js'
+
+/** The rows of an array that is only read. */
+const rowsOf = (array) => derive(array, 'rows', to2D)
+const searchedRows = (array) => derive(array, 'searched rows', searched)
 
 /** Normalise a lookup value: errors propagate, blank looks up "". */
 function lookupValueOf(v) {
@@ -62,10 +67,11 @@ function parseSearchMode(v, matchMode) {
 }
 
 function tableLookup(lookupValue, table, index, rangeLookup, horizontal) {
-  const t = searched(table)
-  const keys = horizontal ? t[0] : t.map((r) => r[0])
+  const t = searchedRows(table)
   const size = horizontal ? t.length : t[0].length
-  const vector = new LookupVector(keys, lookupValue)
+  const vector = horizontal
+    ? vectorIn(table, 'first row', () => t[0], lookupValue)
+    : vectorIn(table, 'first column', () => t.map((r) => r[0]), lookupValue)
   return lift([lookupValue, index, rangeLookup], (v, i, range) => {
     const approx = bool(range, true)
     const n = int(i)
@@ -592,33 +598,37 @@ export function LOOKUP(lookup_value, lookup_vector, result_vector) {
   }
 
   return utils.catchError(() => {
-    const lv = searchedOrValue(lookup_vector)
-    let keys
-    let results
+    const lv = derive(lookup_vector, 'searched rows', searchedOrValue)
+    let vector
+    let size
+    let resultAt
     if (result_vector === undefined && arguments.length < 3) {
       // Array form: search the first row/column along the longer dimension,
       // return from the last row/column.
       if (lv[0].length > lv.length) {
-        ;[keys] = lv
-        results = lv[lv.length - 1]
+        vector = vectorIn(lookup_vector, 'first row', () => lv[0], lookup_value)
+        size = lv[0].length
+        resultAt = (i) => lv[lv.length - 1][i]
       } else {
-        keys = lv.map((r) => r[0])
-        results = lv.map((r) => r[r.length - 1])
+        vector = vectorIn(lookup_vector, 'first column', () => lv.map((r) => r[0]), lookup_value)
+        size = lv.length
+        resultAt = (i) => lv[i][lv[i].length - 1]
       }
     } else {
-      keys = vectorOf(lv)
-      results = vectorOf(searchedOrValue(result_vector))
-      if (!keys || !results) {
+      const results = derive(result_vector, 'vector', (array) => vectorOf(searchedOrValue(array)))
+      if ((lv.length > 1 && lv[0].length > 1) || !results) {
         throw error.na
       }
+      vector = vectorIn(lookup_vector, 'vector', () => vectorOf(lv), lookup_value)
+      size = results.length
+      resultAt = (i) => results[i]
     }
-    const vector = new LookupVector(keys, lookup_value)
     return lift([lookup_value], (v) => {
       const idx = vector.approx(lookupValueOf(v), 1)
-      if (idx < 0 || idx >= results.length) {
+      if (idx < 0 || idx >= size) {
         return error.na
       }
-      return blankTo0(results[idx])
+      return blankTo0(resultAt(idx))
     })
   })
 }
@@ -639,13 +649,13 @@ export function MATCH(lookup_value, lookup_array, match_type) {
   }
 
   return utils.catchError(() => {
-    const vec = vectorOf(searched(lookup_array))
-    if (!vec) {
+    const rows = searchedRows(lookup_array)
+    if (rows.length > 1 && rows[0].length > 1) {
       throw error.na
     }
     // left out it is 1, but written empty it is 0
     const mt = arguments.length < 3 ? 1 : Math.sign(int(match_type ?? null))
-    const vector = new LookupVector(vec, lookup_value)
+    const vector = vectorIn(lookup_array, 'vector', () => vectorOf(rows), lookup_value)
     return lift([lookup_value], (v) => {
       const value = lookupValueOf(v)
       const idx = mt === 0 ? vector.exact(value, true) : vector.approx(value, mt)
@@ -1184,8 +1194,8 @@ export function XLOOKUP(lookup_value, lookup_array, return_array, if_not_found, 
   return utils.catchError(() => {
     const mm = parseMatchMode(match_mode)
     const sm = parseSearchMode(search_mode, mm)
-    const la = to2D(lookup_array)
-    const ra = to2D(return_array)
+    const la = rowsOf(lookup_array)
+    const ra = rowsOf(return_array)
     let vertical
     if (la.length === 1 && la[0].length === 1) {
       if (ra.length === 1) {
@@ -1208,7 +1218,7 @@ export function XLOOKUP(lookup_value, lookup_array, return_array, if_not_found, 
     } else {
       throw error.value
     }
-    const vector = new LookupVector(vectorOf(la), lookup_value)
+    const vector = vectorIn(lookup_array, 'vector', () => vectorOf(la), lookup_value)
 
     return lift([lookup_value], (v) => {
       const idx = vector.search(searchValueOf(v), mm, sm)
@@ -1242,11 +1252,11 @@ export function XMATCH(lookup_value, lookup_array, match_mode, search_mode) {
   return utils.catchError(() => {
     const mm = parseMatchMode(match_mode)
     const sm = parseSearchMode(search_mode, mm)
-    const vec = vectorOf(to2D(lookup_array))
-    if (!vec) {
+    const rows = rowsOf(lookup_array)
+    if (rows.length > 1 && rows[0].length > 1) {
       throw error.value
     }
-    const vector = new LookupVector(vec, lookup_value)
+    const vector = vectorIn(lookup_array, 'vector', () => vectorOf(rows), lookup_value)
     return lift([lookup_value], (v) => {
       const idx = vector.search(searchValueOf(v), mm, sm)
       return idx < 0 ? error.na : idx + 1

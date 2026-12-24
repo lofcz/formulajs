@@ -4,6 +4,7 @@ import * as date from './utils/date.js'
 import * as errors from './utils/error.js'
 import * as locale from './utils/locale.js'
 import * as numberFormat from './utils/number-format.js'
+import { shareRange } from './utils/shared.js'
 import * as symbols from './utils/symbol.js'
 
 export * from './compatibility.js'
@@ -18,4 +19,4 @@ export * from './math-trig.js'
 export * from './statistical.js'
 export * from './text.js'
 
-export const utils = { convert, criteria, date, errors, locale, numberFormat, symbols }
+export const utils = { convert, criteria, date, errors, locale, numberFormat, shareRange, symbols }

@@ -24,6 +24,7 @@ import {
 } from './utils/aggregate.js'
 import { selectByCriteria, selectByCriterion } from './utils/conditional.js'
 import { toNumber } from './utils/convert.js'
+import { derive } from './utils/shared.js'
 
 import {
   betaDensity,
@@ -132,7 +133,8 @@ function isDegrees(deg_freedom) {
 // Number of better and of equal numbers in a list
 function rankIn(number, ref, order) {
   const value = numberOf(number)
-  const numbers = rangeNumbers(ref)
+  // rising
+  const numbers = derive(ref, 'numbers in order', (range) => rangeNumbers(range).sort((a, b) => a - b))
 
   // unlike elsewhere, a text that looks like a number is none here
   if (typeof order === 'string') {
@@ -141,14 +143,31 @@ function rankIn(number, ref, order) {
 
   const isAscending = numberOf(order) !== 0
 
-  if (!numbers.includes(value)) {
+  // the number of those below, or not above, the value
+  const count = (isCounted) => {
+    let low = 0
+    let high = numbers.length
+
+    while (low < high) {
+      const middle = (low + high) >> 1
+
+      if (isCounted(numbers[middle])) {
+        low = middle + 1
+      } else {
+        high = middle
+      }
+    }
+
+    return low
+  }
+  const below = count((other) => other < value)
+  const upTo = count((other) => other <= value)
+
+  if (below === upTo) {
     throw error.na
   }
 
-  return {
-    better: numbers.filter((other) => (isAscending ? other < value : other > value)).length,
-    equal: numbers.filter((other) => other === value).length
-  }
+  return { better: isAscending ? below : numbers.length - upTo, equal: upTo - below }
 }
 
 // MODE leaves out the texts and logical values given directly, too, but takes no empty cell

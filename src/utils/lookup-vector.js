@@ -3,6 +3,7 @@ import { to2D } from './arrays.js'
 import { EMPTY, compareExactly, typeRank } from './compare.js'
 import { toText } from './convert.js'
 import { compilePattern } from './regex.js'
+import { derive, isShared } from './shared.js'
 import { createWildcardMatcher } from './wildcard.js'
 
 // The order of SORT and the searches of the lookup functions
@@ -45,9 +46,26 @@ function equalityKey(value) {
 }
 
 /**
+ * The vector of an array argument, for example the first column of a table; that of a shared array is kept with what the
+ * searches find out about it. `name` tells the vectors of an array apart.
+ */
+export function vectorIn(array, name, toVector, lookupValue) {
+  if (!isShared(array)) {
+    return new LookupVector(toVector(array), lookupValue)
+  }
+
+  return derive(array, name, () => {
+    const vector = new LookupVector(toVector(array))
+    vector.shared = true
+    return vector
+  })
+}
+
+/**
  * A lookup vector searched for one or many values. Many values (a whole
- * column looked up at once) share what they can: the entries of each type,
- * a table of the equal entries and the entries in sorted order.
+ * column looked up at once, or one after the other in a shared array) share
+ * what they can: the entries of each type, a table of the equal entries and
+ * the entries in sorted order.
  */
 export class LookupVector {
   constructor(vec, lookupValue) {

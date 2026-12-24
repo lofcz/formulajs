@@ -80,6 +80,20 @@ $ formulajs
 6
 ```
 
+### Many formulas over the same range
+
+A sheet often reads one range for thousands of formulas: a `VLOOKUP` or a `COUNTIF` in every row. An array given to
+`utils.shareRange` must not change afterwards. In return the lookup functions, the functions with criteria and `RANK`
+keep an index with it instead of reading the array in every call.
+
+```js
+import { COUNTIF, utils } from '@lofcz/formulajs'
+
+const range = utils.shareRange([[1], [2], [2]])
+
+COUNTIF(range, 2) // 2
+```
+
 ## Differences between Excel functions and Formula.js
 
 ### Date

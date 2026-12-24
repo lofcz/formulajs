@@ -1,4 +1,5 @@
 import * as error from './utils/error.js'
+import { toStrictNumber } from './utils/convert.js'
 
 export const ERROR = {}
 
@@ -20,9 +21,19 @@ ERROR.TYPE = (error_val) => {
       return 7
     case error.data:
       return 8
+    case error.spill:
+      return 9
+    case error.calc:
+      return 14
   }
 
   return error.na
+}
+
+function isParity(value, remainder) {
+  const number = toStrictNumber(value)
+
+  return number instanceof Error ? number : Math.abs(Math.trunc(number) % 2) === remainder
 }
 
 /**
@@ -73,7 +84,7 @@ export function ISERROR(value) {
  * @returns
  */
 export function ISEVEN(number) {
-  return !(Math.floor(Math.abs(number)) & 1)
+  return isParity(number, 0)
 }
 
 /**
@@ -133,7 +144,7 @@ export function ISNUMBER(value) {
  * @returns
  */
 export function ISODD(value) {
-  return !!(Math.floor(Math.abs(value)) & 1)
+  return isParity(value, 1)
 }
 
 /**

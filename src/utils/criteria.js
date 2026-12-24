@@ -3,7 +3,7 @@ import { createWildcardMatcher } from './wildcard.js'
 
 // Criteria of COUNTIF, SUMIF, the other functions of that kind and the database functions
 
-const ERRORS = /^#(NULL!|DIV\/0!|VALUE!|REF!|NAME\?|NUM!|N\/A|CALC!|GETTING_DATA)$/i
+const ERRORS = /^#(NULL!|DIV\/0!|VALUE!|REF!|NAME\?|NUM!|N\/A|CALC!|SPILL!|GETTING_DATA)$/i
 
 const isBlank = (value) => value === null || value === undefined
 

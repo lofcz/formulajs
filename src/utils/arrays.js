@@ -9,7 +9,7 @@ import { toNumber } from './convert.js'
 const MAX_ROWS = 1048576
 const MAX_COLUMNS = 16384
 // Larger arrays are not built, although a sheet would hold them
-const MAX_CELLS = 10000000
+export const MAX_CELLS = 2 ** 25
 
 export function isBlank(v) {
   return v === null || v === undefined

@@ -36,6 +36,7 @@ describe('Math & Trig', () => {
     expect(mathTrig.ACOT(error.na)).to.equal(error.na)
     expect(mathTrig.ACOT(1)).to.approximately(0.7853981633974483, 1e-9)
     expect(mathTrig.ACOT('invalid')).to.equal(error.value)
+    expect(mathTrig.ACOT(-1)).to.approximately((3 * Math.PI) / 4, 1e-15)
   })
 
   it('ACOTH', () => {
@@ -43,7 +44,7 @@ describe('Math & Trig', () => {
     expect(mathTrig.ACOTH(undefined)).to.equal(error.num)
     expect(mathTrig.ACOTH(error.na)).to.equal(error.na)
     expect(mathTrig.ACOTH(0.1)).to.equal(error.num)
-    expect(mathTrig.ACOTH(1)).to.equal(Infinity)
+    expect(mathTrig.ACOTH(1)).to.equal(error.num)
     expect(mathTrig.ACOTH('invalid')).to.equal(error.value)
   })
 
@@ -120,12 +121,13 @@ describe('Math & Trig', () => {
     expect(mathTrig.ATAN2(-1, 1)).to.approximately(2.356194490192345, 1e-9)
     expect(mathTrig.ATAN2(1, 0)).to.equal(0)
     expect(mathTrig.ATAN2(1, 'invalid')).to.equal(error.value)
+    expect(mathTrig.ATAN2(9e307, 1)).to.equal(0)
   })
 
   it('ATANH', () => {
     expect(mathTrig.ATANH(undefined)).to.equal(0)
     expect(mathTrig.ATANH(error.na)).to.equal(error.na)
-    expect(mathTrig.ATANH(1)).to.equal(Infinity)
+    expect(mathTrig.ATANH(1)).to.equal(error.num)
     expect(mathTrig.ATANH('invalid')).to.equal(error.value)
     expect(mathTrig.ATANH(100)).to.equal(error.num)
   })
@@ -142,6 +144,15 @@ describe('Math & Trig', () => {
     expect(mathTrig.BASE(35, 36, 3)).to.equal('00Z')
     expect(mathTrig.BASE(400, 10, 10)).to.equal('0000000400')
     expect(mathTrig.BASE('invalid', 10, 10)).to.equal(error.value)
+    expect(mathTrig.BASE(7.9, 2.9)).to.equal('111')
+    expect(mathTrig.BASE(-1, 2)).to.equal(error.num)
+    expect(mathTrig.BASE(2 ** 53, 2)).to.equal(error.num)
+    expect(mathTrig.BASE(2 ** 53 - 1, 2)).to.equal('1'.repeat(53))
+    expect(mathTrig.BASE(7, 1)).to.equal(error.num)
+    expect(mathTrig.BASE(7, 37)).to.equal(error.num)
+    expect(mathTrig.BASE(7, 2, 255).length).to.equal(255)
+    expect(mathTrig.BASE(7, 2, 256)).to.equal(error.num)
+    expect(mathTrig.BASE(7, 2, -1)).to.equal(error.num)
   })
 
   it('CEILING', () => {
@@ -251,6 +262,7 @@ describe('Math & Trig', () => {
     expect(mathTrig.COS(error.na)).to.equal(error.na)
     expect(mathTrig.COS(0)).to.equal(1)
     expect(mathTrig.COS('invalid')).to.equal(error.value)
+    expect(mathTrig.COS(1e15)).to.equal(error.num)
   })
 
   it('COSH', () => {
@@ -258,6 +270,7 @@ describe('Math & Trig', () => {
     expect(mathTrig.COSH(error.na)).to.equal(error.na)
     expect(mathTrig.COSH(0)).to.equal(1)
     expect(mathTrig.COSH('invalid')).to.equal(error.value)
+    expect(mathTrig.COSH(1000)).to.equal(error.num)
   })
 
   it('COT', () => {
@@ -266,6 +279,7 @@ describe('Math & Trig', () => {
     expect(mathTrig.COT(error.na)).to.equal(error.na)
     expect(mathTrig.COT(1)).to.approximately(0.6420926159343306, 1e-9)
     expect(mathTrig.COT('invalid')).to.equal(error.value)
+    expect(mathTrig.COT(1e15)).to.equal(error.num)
   })
 
   it('COTH', () => {
@@ -274,6 +288,7 @@ describe('Math & Trig', () => {
     expect(mathTrig.COTH(error.na)).to.equal(error.na)
     expect(mathTrig.COTH(1)).to.approximately(1.3130352854993312, 1e-9)
     expect(mathTrig.COTH('invalid')).to.equal(error.value)
+    expect(mathTrig.COTH(1000)).to.equal(1)
   })
 
   it('CSC', () => {
@@ -281,6 +296,7 @@ describe('Math & Trig', () => {
     expect(mathTrig.CSC(0)).to.equal(error.div0)
     expect(mathTrig.CSC(error.na)).to.equal(error.na)
     expect(mathTrig.CSC('invalid')).to.equal(error.value)
+    expect(mathTrig.CSC(1e15)).to.equal(error.num)
   })
 
   it('CSCH', () => {
@@ -303,6 +319,12 @@ describe('Math & Trig', () => {
     expect(mathTrig.DECIMAL('ZZ', 36)).to.equal(1295)
     expect(mathTrig.DECIMAL('invalid')).to.equal(error.na)
     expect(mathTrig.DECIMAL('invalid', 2)).to.equal(error.num)
+    expect(mathTrig.DECIMAL('zap', 36)).to.equal(45745)
+    expect(mathTrig.DECIMAL('12x', 10)).to.equal(error.num)
+    expect(mathTrig.DECIMAL('-1', 10)).to.equal(error.num)
+    expect(mathTrig.DECIMAL('1', 37)).to.equal(error.num)
+    expect(mathTrig.DECIMAL('1'.repeat(256), 2)).to.equal(error.value)
+    expect(mathTrig.DECIMAL(11, 2)).to.equal(3)
   })
 
   it('DEGREES', () => {
@@ -328,6 +350,7 @@ describe('Math & Trig', () => {
     expect(mathTrig.EXP('a')).to.equal(error.value)
     expect(mathTrig.EXP(1, 1)).to.equal(error.error)
     expect(mathTrig.EXP(1)).to.equal(2.718281828459045)
+    expect(mathTrig.EXP(710)).to.equal(error.num)
   })
 
   it('FACT', () => {
@@ -343,10 +366,15 @@ describe('Math & Trig', () => {
   })
 
   it('FACTDOUBLE', () => {
-    expect(mathTrig.FACTDOUBLE(undefined)).to.equal(1)
+    expect(mathTrig.FACTDOUBLE(undefined)).to.equal(error.na)
     expect(mathTrig.FACTDOUBLE(error.na)).to.equal(error.na)
     expect(mathTrig.FACTDOUBLE(10)).to.equal(3840)
     expect(mathTrig.FACTDOUBLE('invalid')).to.equal(error.value)
+    expect(mathTrig.FACTDOUBLE(255)).to.approximately(6.537256156445165e252, 1e240)
+    expect(mathTrig.FACTDOUBLE(-1)).to.equal(1)
+    expect(mathTrig.FACTDOUBLE(-2)).to.equal(error.num)
+    expect(mathTrig.FACTDOUBLE(1e6)).to.equal(error.num)
+    expect(mathTrig.FACTDOUBLE(true)).to.equal(error.value)
   })
 
   it('FLOOR', () => {
@@ -403,15 +431,20 @@ describe('Math & Trig', () => {
   })
 
   it('GCD', () => {
-    expect(mathTrig.GCD(undefined, undefined)).to.equal(0)
+    expect(mathTrig.GCD(undefined, undefined)).to.equal(error.na)
     expect(mathTrig.GCD(2, undefined)).to.equal(2)
-    expect(mathTrig.GCD(undefined, 1)).to.equal(1)
+    expect(mathTrig.GCD(undefined, 1)).to.equal(error.na)
     expect(mathTrig.GCD(error.na)).to.equal(error.na)
     expect(mathTrig.GCD(5, 2)).to.equal(1)
     expect(mathTrig.GCD(24, 36)).to.equal(12)
     expect(mathTrig.GCD(7, 1)).to.equal(1)
     expect(mathTrig.GCD(5, 0)).to.equal(5)
     expect(mathTrig.GCD(5, 'invalid')).to.equal(error.value)
+    expect(mathTrig.GCD(12.9, null, [18])).to.equal(6)
+    expect(mathTrig.GCD(null)).to.equal(error.value)
+    expect(mathTrig.GCD(true)).to.equal(error.value)
+    expect(mathTrig.GCD(12, -1)).to.equal(error.num)
+    expect(mathTrig.GCD(2 ** 53, 2)).to.equal(error.num)
   })
 
   it('INT', () => {
@@ -437,14 +470,18 @@ describe('Math & Trig', () => {
   })
 
   it('LCM', () => {
-    expect(mathTrig.LCM(undefined, undefined)).to.equal(0)
+    expect(mathTrig.LCM(undefined, undefined)).to.equal(error.na)
     expect(mathTrig.LCM(error.na, 36)).to.equal(error.na)
     expect(mathTrig.LCM(24, error.na)).to.equal(error.na)
-    expect(mathTrig.LCM(5, undefined, 2)).to.equal(0)
+    expect(mathTrig.LCM(5, undefined, 2)).to.equal(10)
     expect(mathTrig.LCM(5, 0, 2)).to.equal(0)
     expect(mathTrig.LCM(5, 1, 2)).to.equal(10)
     expect(mathTrig.LCM(24, 36)).to.equal(72)
     expect(mathTrig.LCM(24, 'invalid')).to.equal(error.value)
+    expect(mathTrig.LCM(4, null, 6.9)).to.equal(12)
+    expect(mathTrig.LCM(4, -1)).to.equal(error.num)
+    expect(mathTrig.LCM(94906265, 94906266)).to.equal(94906265 * 94906266)
+    expect(mathTrig.LCM(2 ** 52 + 1, 2 ** 52 + 3)).to.equal(error.num)
   })
 
   it('LN', () => {
@@ -453,12 +490,13 @@ describe('Math & Trig', () => {
     expect(mathTrig.LN(error.na)).to.equal(error.na)
     expect(mathTrig.LN(Math.E)).to.equal(1)
     expect(mathTrig.LN('invalid')).to.equal(error.value)
+    expect(mathTrig.LN(-1)).to.equal(error.num)
   })
 
   it('LOG', () => {
     expect(mathTrig.LOG(undefined, undefined)).to.equal(error.num)
     expect(mathTrig.LOG(1, undefined)).to.equal(0)
-    expect(mathTrig.LOG(10, null)).to.equal(1)
+    expect(mathTrig.LOG(10, null)).to.equal(error.num)
     expect(mathTrig.LOG(undefined, 1)).to.equal(error.num)
     expect(mathTrig.LOG(1, error.na)).to.equal(error.na)
     expect(mathTrig.LOG(error.na, 1)).to.equal(error.na)
@@ -466,6 +504,11 @@ describe('Math & Trig', () => {
     expect(mathTrig.LOG(10, 10)).to.equal(1)
     expect(mathTrig.LOG(10)).to.equal(1)
     expect(mathTrig.LOG(10, 'invalid')).to.equal(error.value)
+    expect(mathTrig.LOG(1000)).to.equal(3)
+    expect(mathTrig.LOG(8, 2)).to.equal(3)
+    expect(mathTrig.LOG(100, true)).to.equal(error.div0)
+    expect(mathTrig.LOG(100, '')).to.equal(error.value)
+    expect(mathTrig.LOG(-1)).to.equal(error.num)
   })
 
   it('LOG10', () => {
@@ -473,6 +516,8 @@ describe('Math & Trig', () => {
     expect(mathTrig.LOG10(error.na)).to.equal(error.na)
     expect(mathTrig.LOG10(10)).to.equal(1)
     expect(mathTrig.LOG10('invalid')).to.equal(error.value)
+    expect(mathTrig.LOG10(1000)).to.equal(3)
+    expect(mathTrig.LOG10(-1)).to.equal(error.num)
   })
 
   describe('MMULT', () => {
@@ -613,6 +658,19 @@ describe('Math & Trig', () => {
         [2, 3]
       ])
     ).to.equal(error.na)
+    expect(
+      mathTrig.MDETERM([
+        [1, 2, 3],
+        [4, 5, 6],
+        [7, 8, 9]
+      ])
+    ).to.equal(0)
+    expect(
+      mathTrig.MDETERM([
+        [1e200, 0],
+        [0, 1e-200]
+      ])
+    ).to.equal(1)
   })
 
   it('MINVERSE', () => {
@@ -633,6 +691,30 @@ describe('Math & Trig', () => {
       ])
     ).to.equal(error.num)
     expect(mathTrig.MINVERSE([[1, 2]])).to.equal(error.value)
+    expect(
+      mathTrig.MINVERSE([
+        [1, 2, 3],
+        [4, 5, 6],
+        [7, 8, 9]
+      ])
+    ).to.equal(error.num)
+    expect(
+      mathTrig.MINVERSE([
+        [1e20, 0],
+        [0, 1e-20]
+      ])
+    ).to.deep.equal([
+      [1e-20, 0],
+      [0, 1e20]
+    ])
+
+    // the inverse of a Hilbert matrix is known
+    const hilbert = Array.from({ length: 8 }, (_, i) => Array.from({ length: 8 }, (_, j) => 360360 / (i + j + 1)))
+    expect(Math.abs(mathTrig.MINVERSE(hilbert)[4][4] / (2134440000 / 360360) - 1)).to.be.below(1e-15)
+  })
+
+  it('MMULT takes a subnormal product for 0', () => {
+    expect(mathTrig.MMULT([[4e-308, 0]], [[0.5], [1]])).to.deep.equal([[0]])
   })
 
   it('MOD', () => {
@@ -686,6 +768,8 @@ describe('Math & Trig', () => {
     expect(mathTrig.MROUND(1.3, 0.2)).to.approximately(1.4000000000000001, 1e-9)
     expect(mathTrig.MROUND(5, -2)).to.equal(error.num)
     expect(mathTrig.MROUND(5, 'invalid')).to.equal(error.value)
+    expect(mathTrig.MROUND('x', error.na)).to.equal(error.value)
+    expect(mathTrig.MROUND(undefined, error.div0)).to.equal(error.na)
   })
 
   it('MULTINOMIAL', () => {
@@ -757,6 +841,8 @@ describe('Math & Trig', () => {
     expect(mathTrig.ODD(-1)).to.equal(-1)
     expect(mathTrig.ODD(-2)).to.equal(-3)
     expect(mathTrig.ODD('invalid')).to.equal(error.value)
+    expect(mathTrig.ODD(-2.5)).to.equal(-3)
+    expect(mathTrig.ODD(2 ** 40)).to.equal(2 ** 40 + 1)
   })
 
   it('PERCENTOF', () => {
@@ -781,6 +867,10 @@ describe('Math & Trig', () => {
     expect(mathTrig.POWER(-1, 0.5)).to.equal(error.num)
     expect(mathTrig.POWER(-1, 'invalid')).to.equal(error.value)
     expect(mathTrig.POWER(true, false)).to.equal(1)
+    expect(mathTrig.POWER(0, -1)).to.equal(error.div0)
+    expect(mathTrig.POWER(-8, 1 / 3)).to.approximately(-2, 1e-15)
+    expect(mathTrig.POWER(1e-250, -1.5)).to.equal(error.div0)
+    expect(mathTrig.POWER(10, 309)).to.equal(error.num)
   })
 
   it('PRODUCT', () => {
@@ -804,11 +894,15 @@ describe('Math & Trig', () => {
     expect(mathTrig.QUOTIENT(7, 0)).to.equal(error.div0)
     expect(mathTrig.QUOTIENT(0, 0)).to.equal(error.div0)
     expect(mathTrig.QUOTIENT(-10, 'invalid')).to.equal(error.value)
+    expect(mathTrig.QUOTIENT(true, 2)).to.equal(error.value)
+    expect(mathTrig.QUOTIENT('x', error.na)).to.equal(error.value)
+    expect(mathTrig.QUOTIENT(5, undefined)).to.equal(error.na)
   })
 
   it('RADIANS', () => {
     expect(mathTrig.RADIANS(180)).to.equal(Math.PI)
     expect(mathTrig.RADIANS('invalid')).to.equal(error.value)
+    expect(mathTrig.RADIANS(9e307)).to.approximately(1.5707963267948965e306, 1e292)
   })
 
   it('RAND', () => {
@@ -836,6 +930,9 @@ describe('Math & Trig', () => {
     const average = sum / n
     expect(Number(parseInt(average, 10))).to.equal(7)
     expect(mathTrig.RANDBETWEEN(bottom, 'invalid')).to.equal(error.value)
+    expect(mathTrig.RANDBETWEEN(1.2, 2.9)).to.equal(2)
+    expect(mathTrig.RANDBETWEEN(1.2, 1.9)).to.equal(error.num)
+    expect(mathTrig.RANDBETWEEN(undefined, 0)).to.equal(error.na)
   })
 
   it('ROMAN', () => {
@@ -927,6 +1024,7 @@ describe('Math & Trig', () => {
     expect(mathTrig.SEC(45)).to.approximately(1.9035944074044246, 1e-9)
     expect(mathTrig.SEC(30)).to.approximately(6.482921234962678, 1e-9)
     expect(mathTrig.SEC('invalid')).to.equal(error.value)
+    expect(mathTrig.SEC(1e15)).to.equal(error.num)
   })
 
   it('SECH', () => {
@@ -974,6 +1072,8 @@ describe('Math & Trig', () => {
     expect(mathTrig.SIN(error.na)).to.equal(error.na)
     expect(mathTrig.SIN(Math.PI / 2)).to.equal(1)
     expect(mathTrig.SIN('invalid')).to.equal(error.value)
+    expect(mathTrig.SIN(134217727)).to.approximately(Math.sin(134217727), 1e-15)
+    expect(mathTrig.SIN(134217728)).to.equal(error.num)
   })
 
   it('SINH', () => {
@@ -992,10 +1092,11 @@ describe('Math & Trig', () => {
   })
 
   it('SQRTPI', () => {
-    expect(mathTrig.SQRTPI(undefined)).to.equal(0)
+    expect(mathTrig.SQRTPI(undefined)).to.equal(error.na)
     expect(mathTrig.SQRTPI(error.na)).to.equal(error.na)
     expect(mathTrig.SQRTPI(3)).to.approximately(3.0699801238394655, 1e-9)
     expect(mathTrig.SQRTPI('invalid')).to.equal(error.value)
+    expect(mathTrig.SQRTPI(-1)).to.equal(error.num)
   })
 
   it('SUBTOTAL', () => {
@@ -1235,20 +1336,27 @@ describe('Math & Trig', () => {
 
   it('SUMX2MY2', () => {
     expect(mathTrig.SUMX2MY2([1, 2, 3], [4, 5, 6])).to.equal(-63)
-    expect(mathTrig.SUMX2MY2([1, 2, 3, 4, 5, 6], [7, 8, 9, 10, 11, 12, 13, 14, 15, 16])).to.equal(-468)
-    expect(mathTrig.SUMX2MY2([1, 2, 3], [4, 'invalid', 6])).to.equal(error.value)
+    expect(mathTrig.SUMX2MY2([1, 2, 3, 4, 5, 6], [7, 8, 9, 10, 11, 12, 13, 14, 15, 16])).to.equal(error.na)
+    expect(mathTrig.SUMX2MY2([1, 2, 3], [4, 'left out', 6])).to.equal(-42)
+    expect(mathTrig.SUMX2MY2([1, null, 3], [4, true, 6])).to.equal(-42)
+    expect(mathTrig.SUMX2MY2('5', 3)).to.equal(error.div0)
+    expect(mathTrig.SUMX2MY2(null, 3)).to.equal(error.value)
+    // a missing element of a calculated array
+    expect(mathTrig.SUMX2MY2([undefined, 3], [1, 3])).to.equal(error.num)
+    // the first array is read before the second one
+    expect(mathTrig.SUMX2MY2([1, error.na], [error.div0, 2])).to.equal(error.na)
   })
 
   it('SUMX2PY2', () => {
     expect(mathTrig.SUMX2PY2([1, 2, 3], [4, 5, 6])).to.equal(91)
-    expect(mathTrig.SUMX2PY2([1, 2, 3, 4, 5, 6], [7, 8, 9, 10, 11, 12, 13, 14, 15, 16])).to.equal(650)
-    expect(mathTrig.SUMX2PY2([1, 2, 'invalid'], [4, 5, 6])).to.equal(error.value)
+    expect(mathTrig.SUMX2PY2([1, 2, 3, 4, 5, 6], [7, 8, 9, 10, 11, 12, 13, 14, 15, 16])).to.equal(error.na)
+    expect(mathTrig.SUMX2PY2([1, 2, 'left out'], [4, 5, 6])).to.equal(46)
   })
 
   it('SUMXMY2', () => {
     expect(mathTrig.SUMXMY2([1, 2, 3], [4, 5, 6])).to.equal(27)
-    expect(mathTrig.SUMXMY2([1, 2, 3, 4, 5, 6], [7, 8, 9, 10, 11, 12, 13, 14, 15, 16])).to.equal(216)
-    expect(mathTrig.SUMXMY2([1, 2, 'invalid'], [4, 5, 6])).to.equal(error.value)
+    expect(mathTrig.SUMXMY2([1, 2, 3, 4, 5, 6], [7, 8, 9, 10, 11, 12, 13, 14, 15, 16])).to.equal(error.na)
+    expect(mathTrig.SUMXMY2([1, 2, 'left out'], [4, 5, 6])).to.equal(18)
   })
 
   it('TAN', () => {
@@ -1256,6 +1364,7 @@ describe('Math & Trig', () => {
     expect(mathTrig.TAN(error.na)).to.equal(error.na)
     expect(mathTrig.TAN(mathTrig.RADIANS(45))).to.approximately(1, 1e-9)
     expect(mathTrig.TAN('invalid')).to.equal(error.value)
+    expect(mathTrig.TAN(1e15)).to.equal(error.num)
   })
 
   it('TANH', () => {

@@ -13,6 +13,8 @@ describe('Information', () => {
     expect(information.ERROR.TYPE(error.num)).to.equal(6)
     expect(information.ERROR.TYPE(error.na)).to.equal(7)
     expect(information.ERROR.TYPE(error.data)).to.equal(8)
+    expect(information.ERROR.TYPE(error.spill)).to.equal(9)
+    expect(information.ERROR.TYPE(error.calc)).to.equal(14)
     expect(information.ERROR.TYPE(1)).to.equal(error.na)
   })
 
@@ -41,6 +43,8 @@ describe('Information', () => {
     expect(information.ISEVEN(5)).to.equal(false)
     expect(information.ISEVEN(0)).to.equal(true)
     expect(information.ISEVEN(null)).to.equal(true)
+    expect(information.ISEVEN('')).to.equal(error.value)
+    expect(information.ISEVEN(true)).to.equal(error.value)
   })
 
   it('ISLOGICAL', () => {
@@ -73,6 +77,13 @@ describe('Information', () => {
     expect(information.ISODD(5)).to.equal(true)
     expect(information.ISODD(2.5)).to.equal(false)
     expect(information.ISODD(null)).to.equal(false)
+    expect(information.ISODD(2 ** 32 + 1)).to.equal(true)
+    expect(information.ISODD(9e307)).to.equal(false)
+    expect(information.ISODD('5')).to.equal(true)
+    expect(information.ISODD('x')).to.equal(error.value)
+    expect(information.ISODD(true)).to.equal(error.value)
+    expect(information.ISODD(error.na)).to.equal(error.na)
+    expect(information.ISODD(undefined)).to.equal(error.na)
   })
 
   it('ISTEXT', () => {

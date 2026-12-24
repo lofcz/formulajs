@@ -10,11 +10,44 @@ import {
   sum,
   sumCancelled
 } from './utils/aggregate.js'
+import { MAX_CELLS } from './utils/arrays.js'
 import { selectByCriteria, selectByCriterion } from './utils/conditional.js'
+import { finite, readNumber, readStrictNumber } from './utils/arguments.js'
 import { toNumber, toStrictNumber, toText } from './utils/convert.js'
+import { determinant, inverse } from './utils/matrix.js'
+import { squarePairs } from './utils/pairs.js'
 import { roundDecimals, roundToMultiple } from './utils/rounding.js'
 
-const MAX_CELLS = 10000000
+// Angles beyond this are #NUM! in Excel
+const MAX_ANGLE = 2 ** 27
+
+function withinCircle(angle) {
+  if (Math.abs(angle) >= MAX_ANGLE) {
+    throw error.num
+  }
+
+  return angle
+}
+
+function nonZero(number) {
+  if (number === 0) {
+    throw error.div0
+  }
+
+  return number
+}
+
+/** A product or quotient below the smallest number with all digits is 0 in Excel. */
+function withoutSubnormal(number) {
+  return Math.abs(number) < MIN_NORMAL ? 0 : number
+}
+
+function calculate(number, fn) {
+  return utils.catchError(() => finite(fn(readNumber(number))))
+}
+
+const MAX_DIGITS = 255
+const MIN_NORMAL = 2 ** -1022
 
 const ROMAN_CHARACTERS = 'MDCLXVI'
 const ROMAN_VALUES = [1000, 500, 100, 50, 10, 5, 1]
@@ -48,19 +81,7 @@ export function ABS(number) {
  * @returns
  */
 export function ACOS(number) {
-  number = utils.parseNumber(number)
-
-  if (number instanceof Error) {
-    return number
-  }
-
-  let result = Math.acos(number)
-
-  if (isNaN(result)) {
-    result = error.num
-  }
-
-  return result
+  return calculate(number, Math.acos)
 }
 
 /**
@@ -72,19 +93,7 @@ export function ACOS(number) {
  * @returns
  */
 export function ACOSH(number) {
-  number = utils.parseNumber(number)
-
-  if (number instanceof Error) {
-    return number
-  }
-
-  let result = Math.log(number + Math.sqrt(number * number - 1))
-
-  if (isNaN(result)) {
-    result = error.num
-  }
-
-  return result
+  return calculate(number, Math.acosh)
 }
 
 /**
@@ -96,15 +105,7 @@ export function ACOSH(number) {
  * @returns
  */
 export function ACOT(number) {
-  number = utils.parseNumber(number)
-
-  if (number instanceof Error) {
-    return number
-  }
-
-  const result = Math.atan(1 / number)
-
-  return result
+  return calculate(number, (value) => Math.atan2(1, value))
 }
 
 /**
@@ -116,19 +117,7 @@ export function ACOT(number) {
  * @returns
  */
 export function ACOTH(number) {
-  number = utils.parseNumber(number)
-
-  if (number instanceof Error) {
-    return number
-  }
-
-  let result = 0.5 * Math.log((number + 1) / (number - 1))
-
-  if (isNaN(result)) {
-    result = error.num
-  }
-
-  return result
+  return calculate(number, (value) => Math.atanh(1 / value))
 }
 
 // TODO: use options
@@ -193,19 +182,7 @@ export function ARABIC(text) {
  * @returns
  */
 export function ASIN(number) {
-  number = utils.parseNumber(number)
-
-  if (number instanceof Error) {
-    return number
-  }
-
-  let result = Math.asin(number)
-
-  if (isNaN(result)) {
-    result = error.num
-  }
-
-  return result
+  return calculate(number, Math.asin)
 }
 
 /**
@@ -217,13 +194,7 @@ export function ASIN(number) {
  * @returns
  */
 export function ASINH(number) {
-  number = utils.parseNumber(number)
-
-  if (number instanceof Error) {
-    return number
-  }
-
-  return Math.log(number + Math.sqrt(number * number + 1))
+  return calculate(number, Math.asinh)
 }
 
 /**
@@ -235,13 +206,7 @@ export function ASINH(number) {
  * @returns
  */
 export function ATAN(number) {
-  number = utils.parseNumber(number)
-
-  if (number instanceof Error) {
-    return number
-  }
-
-  return Math.atan(number)
+  return calculate(number, Math.atan)
 }
 
 /**
@@ -254,19 +219,12 @@ export function ATAN(number) {
  * @returns
  */
 export function ATAN2(x_num, y_num) {
-  x_num = utils.parseNumber(x_num)
-  y_num = utils.parseNumber(y_num)
-  const anyError = utils.anyError(x_num, y_num)
+  return utils.catchError(() => {
+    x_num = readNumber(x_num)
+    y_num = readNumber(y_num)
 
-  if (anyError) {
-    return anyError
-  }
-
-  if (x_num === 0 && y_num === 0) {
-    return error.div0
-  }
-
-  return Math.atan2(y_num, x_num)
+    return x_num === 0 && y_num === 0 ? error.div0 : withoutSubnormal(Math.atan2(y_num, x_num))
+  })
 }
 
 /**
@@ -278,19 +236,7 @@ export function ATAN2(x_num, y_num) {
  * @returns
  */
 export function ATANH(number) {
-  number = utils.parseNumber(number)
-
-  if (number instanceof Error) {
-    return number
-  }
-
-  let result = Math.log((1 + number) / (1 - number)) / 2
-
-  if (isNaN(result)) {
-    result = error.num
-  }
-
-  return result
+  return calculate(number, Math.atanh)
 }
 
 /**
@@ -304,22 +250,24 @@ export function ATANH(number) {
  * @returns
  */
 export function BASE(number, radix, min_length) {
-  number = utils.parseNumber(number)
-  radix = utils.parseNumber(radix)
-  min_length = utils.parseNumber(min_length)
-  const anyError = utils.anyError(number, radix, min_length)
+  return utils.catchError(() => {
+    number = Math.trunc(readNumber(number))
+    radix = Math.trunc(readNumber(radix))
+    min_length = Math.trunc(readNumber(min_length))
 
-  if (anyError) {
-    return anyError
-  }
+    if (
+      number < 0 ||
+      number > Number.MAX_SAFE_INTEGER ||
+      radix < 2 ||
+      radix > 36 ||
+      min_length < 0 ||
+      min_length > MAX_DIGITS
+    ) {
+      return error.num
+    }
 
-  if (radix === 0) {
-    return error.num
-  }
-
-  const result = number.toString(radix).toUpperCase()
-
-  return new Array(Math.max(min_length + 1 - result.length, 0)).join('0') + result
+    return number.toString(radix).toUpperCase().padStart(min_length, '0')
+  })
 }
 
 /**
@@ -470,13 +418,7 @@ export function COMBINA(number, number_chosen) {
  * @returns
  */
 export function COS(number) {
-  number = utils.parseNumber(number)
-
-  if (number instanceof Error) {
-    return number
-  }
-
-  return Math.cos(number)
+  return calculate(number, (value) => Math.cos(withinCircle(value)))
 }
 
 /**
@@ -488,13 +430,7 @@ export function COS(number) {
  * @returns
  */
 export function COSH(number) {
-  number = utils.parseNumber(number)
-
-  if (number instanceof Error) {
-    return number
-  }
-
-  return (Math.exp(number) + Math.exp(-number)) / 2
+  return calculate(number, Math.cosh)
 }
 
 /**
@@ -506,17 +442,7 @@ export function COSH(number) {
  * @returns
  */
 export function COT(number) {
-  number = utils.parseNumber(number)
-
-  if (number instanceof Error) {
-    return number
-  }
-
-  if (number === 0) {
-    return error.div0
-  }
-
-  return 1 / Math.tan(number)
+  return calculate(number, (value) => 1 / nonZero(Math.tan(withinCircle(value))))
 }
 
 /**
@@ -528,19 +454,7 @@ export function COT(number) {
  * @returns
  */
 export function COTH(number) {
-  number = utils.parseNumber(number)
-
-  if (number instanceof Error) {
-    return number
-  }
-
-  if (number === 0) {
-    return error.div0
-  }
-
-  const e2 = Math.exp(2 * number)
-
-  return (e2 + 1) / (e2 - 1)
+  return calculate(number, (value) => 1 / Math.tanh(nonZero(value)))
 }
 
 /**
@@ -552,17 +466,7 @@ export function COTH(number) {
  * @returns
  */
 export function CSC(number) {
-  number = utils.parseNumber(number)
-
-  if (number instanceof Error) {
-    return number
-  }
-
-  if (number === 0) {
-    return error.div0
-  }
-
-  return 1 / Math.sin(number)
+  return calculate(number, (value) => 1 / nonZero(Math.sin(withinCircle(value))))
 }
 
 /**
@@ -574,17 +478,7 @@ export function CSC(number) {
  * @returns
  */
 export function CSCH(number) {
-  number = utils.parseNumber(number)
-
-  if (number instanceof Error) {
-    return number
-  }
-
-  if (number === 0) {
-    return error.div0
-  }
-
-  return 2 / (Math.exp(number) - Math.exp(-number))
+  return calculate(number, (value) => 1 / Math.sinh(nonZero(value)))
 }
 
 /**
@@ -601,25 +495,37 @@ export function DECIMAL(text, radix) {
     return error.na
   }
 
-  text = text || '0'
-  radix = utils.parseNumber(radix)
-  const anyError = utils.anyError(text, radix)
+  return utils.catchError(() => {
+    const digits = toText(text)
 
-  if (anyError) {
-    return anyError
-  }
+    if (digits instanceof Error) {
+      return digits
+    }
 
-  if (radix === 0) {
-    return error.num
-  }
+    radix = Math.trunc(readNumber(radix))
 
-  const result = parseInt(text, radix)
+    if (radix < 2 || radix > 36) {
+      return error.num
+    }
 
-  if (isNaN(result)) {
-    return error.num
-  }
+    if (digits.length > MAX_DIGITS) {
+      return error.value
+    }
 
-  return result
+    let result = 0
+
+    for (const digit of digits.trim()) {
+      const value = /^[0-9a-z]$/i.test(digit) ? parseInt(digit, 36) : radix
+
+      if (value >= radix) {
+        return error.num
+      }
+
+      result = result * radix + value
+    }
+
+    return finite(result)
+  })
 }
 
 /**
@@ -631,13 +537,7 @@ export function DECIMAL(text, radix) {
  * @returns
  */
 export function DEGREES(angle) {
-  angle = utils.parseNumber(angle)
-
-  if (angle instanceof Error) {
-    return angle
-  }
-
-  return (angle * 180) / Math.PI
+  return calculate(angle, (value) => (value / Math.PI) * 180)
 }
 
 /**
@@ -649,13 +549,7 @@ export function DEGREES(angle) {
  * @returns
  */
 export function EVEN(number) {
-  number = utils.parseNumber(number)
-
-  if (number instanceof Error) {
-    return number
-  }
-
-  return CEILING.MATH(number, -2, -1)
+  return calculate(number, (value) => Math.sign(value) * Math.ceil(Math.abs(value) / 2) * 2 + 0)
 }
 
 /**
@@ -675,15 +569,7 @@ export function EXP(number) {
     return error.error
   }
 
-  number = utils.parseNumber(number)
-
-  if (number instanceof Error) {
-    return number
-  }
-
-  number = Math.exp(number)
-
-  return number
+  return calculate(number, Math.exp)
 }
 
 /**
@@ -725,15 +611,21 @@ export function FACT(number) {
  * @returns
  */
 export function FACTDOUBLE(number) {
-  number = utils.parseNumber(number)
+  return utils.catchError(() => {
+    const n = Math.trunc(readStrictNumber(number))
 
-  if (number instanceof Error) {
-    return number
-  }
+    if (n < -1) {
+      return error.num
+    }
 
-  const n = Math.floor(number)
+    let result = 1
 
-  return n <= 0 ? 1 : n * FACTDOUBLE(n - 2)
+    for (let factor = n; factor > 1 && result !== Infinity; factor -= 2) {
+      result *= factor
+    }
+
+    return finite(result)
+  })
 }
 
 /**
@@ -814,6 +706,38 @@ FLOOR.PRECISE = (number, significance) => {
 }
 
 // adapted http://rosettacode.org/wiki/Greatest_common_divisor#JavaScript
+// Numbers of GCD and LCM. The first argument is needed, later ones may be left empty. Empty cells do not count, but one
+// number has to be there.
+function divisorNumbers(args) {
+  if (args[0] === undefined) {
+    throw error.na
+  }
+
+  const numbers = args
+    .filter((arg) => arg !== undefined)
+    .flat(Infinity)
+    .filter((value) => value !== null && value !== undefined)
+    .map((value) => Math.trunc(readStrictNumber(value)))
+
+  if (numbers.length === 0) {
+    throw error.value
+  }
+
+  if (numbers.some((number) => number < 0 || number > Number.MAX_SAFE_INTEGER)) {
+    throw error.num
+  }
+
+  return numbers
+}
+
+function greatestDivisor(a, b) {
+  while (b !== 0) {
+    ;[a, b] = [b, a % b]
+  }
+
+  return a
+}
+
 /**
  * Returns the greatest common divisor.
  *
@@ -822,33 +746,8 @@ FLOOR.PRECISE = (number, significance) => {
  * @param {*} args number1, number2, ... Number1 is required, subsequent numbers are optional. 1 to 255 values. If any value is not an integer, it is truncated.
  * @returns
  */
-export function GCD() {
-  const range = utils.parseNumberArray(utils.flatten(arguments))
-
-  if (range instanceof Error) {
-    return range
-  }
-
-  const n = range.length
-  const r0 = range[0]
-  let x = r0 < 0 ? -r0 : r0
-
-  for (let i = 1; i < n; i++) {
-    const ri = range[i]
-    let y = ri < 0 ? -ri : ri
-
-    while (x && y) {
-      if (x > y) {
-        x %= y
-      } else {
-        y %= x
-      }
-    }
-
-    x += y
-  }
-
-  return x
+export function GCD(...args) {
+  return utils.catchError(() => divisorNumbers(args).reduce(greatestDivisor))
 }
 
 /**
@@ -881,37 +780,12 @@ export const ISO = {
  * @param {*} args number1, number2,... Number1 is required, subsequent numbers are optional. 1 to 255 values for which you want the least common multiple. If value is not an integer, it is truncated.
  * @returns
  */
-export function LCM() {
-  // Credits: Jonas Raoni Soares Silva
-  const o = utils.parseNumberArray(utils.flatten(arguments))
+export function LCM(...args) {
+  return utils.catchError(() => {
+    const result = divisorNumbers(args).reduce((a, b) => (a === 0 || b === 0 ? 0 : (a / greatestDivisor(a, b)) * b))
 
-  if (o instanceof Error) {
-    return o
-  }
-
-  for (var i, j, n, d, r = 1; (n = o.pop()) !== undefined;) {
-    if (n === 0) {
-      return 0
-    }
-
-    while (n > 1) {
-      if (n % 2) {
-        for (i = 3, j = Math.floor(Math.sqrt(n)); i <= j && n % i; i += 2) {
-          // empty
-        }
-
-        d = i <= j ? i : n
-      } else {
-        d = 2
-      }
-
-      for (n /= d, r *= d, i = o.length; i; o[--i] % d === 0 && (o[i] /= d) === 1 && o.splice(i, 1)) {
-        // empty
-      }
-    }
-  }
-
-  return r
+    return result > Number.MAX_SAFE_INTEGER ? error.num : result
+  })
 }
 
 /**
@@ -923,17 +797,7 @@ export function LCM() {
  * @returns
  */
 export function LN(number) {
-  number = utils.parseNumber(number)
-
-  if (number instanceof Error) {
-    return number
-  }
-
-  if (number === 0) {
-    return error.num
-  }
-
-  return Math.log(number)
+  return calculate(number, Math.log)
 }
 
 /**
@@ -946,18 +810,20 @@ export function LN(number) {
  * @returns
  */
 export function LOG(number, base) {
-  number = utils.parseNumber(number)
-  base = base ? utils.parseNumber(base) : 10
-  const anyError = utils.anyError(number, base)
-  if (anyError) {
-    return anyError
-  }
+  return utils.catchError(() => {
+    number = readNumber(number)
+    base = base === undefined ? 10 : readNumber(base)
 
-  if (number === 0 || base === 0) {
-    return error.num
-  }
+    if (number <= 0 || base <= 0) {
+      return error.num
+    }
 
-  return Math.log(number) / Math.log(base)
+    if (base === 10) {
+      return Math.log10(number)
+    }
+
+    return base === 2 ? Math.log2(number) : Math.log(number) / nonZero(Math.log(base))
+  })
 }
 
 /**
@@ -969,17 +835,7 @@ export function LOG(number, base) {
  * @returns
  */
 export function LOG10(number) {
-  number = utils.parseNumber(number)
-
-  if (number instanceof Error) {
-    return number
-  }
-
-  if (number === 0) {
-    return error.num
-  }
-
-  return Math.log(number) / Math.log(10)
+  return calculate(number, Math.log10)
 }
 
 // Rows of a matrix argument; throws #VALUE! unless every cell is a number
@@ -1011,23 +867,6 @@ function squareMatrix(array) {
   return rows.map((row) => [...row])
 }
 
-// Moves the row with the largest value in a column to the diagonal; returns whether two rows changed places
-function pivot(rows, column) {
-  let best = column
-
-  for (let row = column + 1; row < rows.length; row++) {
-    if (Math.abs(rows[row][column]) > Math.abs(rows[best][column])) {
-      best = row
-    }
-  }
-
-  const moved = rows[best]
-  rows[best] = rows[column]
-  rows[column] = moved
-
-  return best !== column
-}
-
 /**
  * Returns the matrix determinant of an array.
  *
@@ -1037,34 +876,7 @@ function pivot(rows, column) {
  * @returns
  */
 export function MDETERM(array) {
-  return aggregate(() => {
-    const rows = squareMatrix(array)
-    let determinant = 1
-
-    for (let column = 0; column < rows.length; column++) {
-      if (pivot(rows, column)) {
-        determinant = -determinant
-      }
-
-      const diagonal = rows[column][column]
-
-      if (diagonal === 0) {
-        return 0
-      }
-
-      determinant *= diagonal
-
-      for (let row = column + 1; row < rows.length; row++) {
-        const factor = rows[row][column] / diagonal
-
-        for (let k = column; k < rows.length; k++) {
-          rows[row][k] -= factor * rows[column][k]
-        }
-      }
-    }
-
-    return determinant
-  })
+  return aggregate(() => determinant(squareMatrix(array)))
 }
 
 /**
@@ -1077,41 +889,9 @@ export function MDETERM(array) {
  */
 export function MINVERSE(array) {
   return utils.catchError(() => {
-    const rows = squareMatrix(array)
-    const size = rows.length
+    const rows = inverse(squareMatrix(array))
 
-    if (size * size > MAX_CELLS) {
-      return error.num
-    }
-
-    const largest = rows.flat().reduce((max, value) => Math.max(max, Math.abs(value)), 0)
-
-    // the unit matrix on the right becomes the inverse
-    rows.forEach((row, i) => row.push(...Array.from({ length: size }, (_, column) => (i === column ? 1 : 0))))
-
-    for (let column = 0; column < size; column++) {
-      pivot(rows, column)
-
-      const diagonal = rows[column][column]
-
-      if (Math.abs(diagonal) <= largest * 1e-15) {
-        return error.num
-      }
-
-      rows[column] = rows[column].map((value) => value / diagonal)
-
-      for (let row = 0; row < size; row++) {
-        const factor = rows[row][column]
-
-        if (row !== column && factor !== 0) {
-          for (let k = 0; k < 2 * size; k++) {
-            rows[row][k] -= factor * rows[column][k]
-          }
-        }
-      }
-    }
-
-    return rows.map((row) => row.slice(size).map((value) => (Math.abs(value) < 1e-15 ? 0 : value)))
+    return rows.flat().every(Number.isFinite) ? rows : error.num
   })
 }
 
@@ -1137,7 +917,12 @@ export function MMULT(array1, array2) {
       return error.num
     }
 
-    return rows.map((row) => factors[0].map((_, column) => sum(row.map((value, k) => value * factors[k][column]))))
+    const columns = factors[0].map((_, column) => factors.map((row) => row[column]))
+    const products = rows.map((row) =>
+      columns.map((column) => row.reduce((total, value, k) => total + withoutSubnormal(value * column[k]), 0))
+    )
+
+    return products.flat().every(Number.isFinite) ? products : error.num
   })
 }
 
@@ -1191,20 +976,16 @@ export function MOD(number, divisor) {
  * @returns
  */
 export function MROUND(number, multiple) {
-  number = toStrictNumber(number)
-  multiple = toStrictNumber(multiple)
+  return utils.catchError(() => {
+    number = readStrictNumber(number)
+    multiple = readStrictNumber(multiple)
 
-  const someError = utils.anyError(number, multiple)
+    if (number * multiple < 0) {
+      return error.num
+    }
 
-  if (someError) {
-    return someError
-  }
-
-  if (number * multiple < 0) {
-    return error.num
-  }
-
-  return Math.sign(number) * roundToMultiple(Math.abs(number), Math.abs(multiple), Math.round) + 0
+    return Math.sign(number) * roundToMultiple(Math.abs(number), Math.abs(multiple), Math.round) + 0
+  })
 }
 
 /**
@@ -1254,24 +1035,25 @@ export function MUNIT(dimension) {
     return error.na
   }
 
-  // Of an array the first element counts
-  const number = toNumber([dimension].flat(Infinity)[0])
+  return utils.catchError(() => {
+    // Of an array the first element counts
+    const size = Math.trunc(readNumber([dimension].flat(Infinity)[0]))
 
-  if (number instanceof Error) {
-    return number
-  }
+    if (size < 1) {
+      return error.value
+    }
 
-  const size = Math.trunc(number)
+    if (size * size > MAX_CELLS) {
+      return error.num
+    }
 
-  if (size < 1) {
-    return error.value
-  }
+    return Array.from({ length: size }, (_, row) => {
+      const line = new Array(size).fill(0)
+      line[row] = 1
 
-  if (size * size > MAX_CELLS) {
-    return error.num
-  }
-
-  return Array.from({ length: size }, (_, row) => Array.from({ length: size }, (_, column) => (row === column ? 1 : 0)))
+      return line
+    })
+  })
 }
 
 /**
@@ -1283,16 +1065,7 @@ export function MUNIT(dimension) {
  * @returns
  */
 export function ODD(number) {
-  number = utils.parseNumber(number)
-
-  if (number instanceof Error) {
-    return number
-  }
-
-  let temp = Math.ceil(Math.abs(number))
-  temp = temp & 1 ? temp : temp + 1
-
-  return number >= 0 ? temp : -temp
+  return calculate(number, (value) => (value < 0 ? -1 : 1) * Math.max(1, Math.ceil((Math.abs(value) - 1) / 2) * 2 + 1))
 }
 
 /**
@@ -1334,25 +1107,30 @@ export function PI() {
  * @returns
  */
 export function POWER(number, power) {
-  number = utils.parseNumber(number)
-  power = utils.parseNumber(power)
-  const anyError = utils.anyError(number, power)
+  return utils.catchError(() => {
+    number = readNumber(number)
+    power = readNumber(power)
 
-  if (anyError) {
-    return anyError
-  }
+    if (number === 0 && power === 0) {
+      return error.num
+    }
 
-  if (number === 0 && power === 0) {
-    return error.num
-  }
+    // x^-n is 1/x^n: #DIV/0! when x^n is 0 or as good as 0
+    if (power < 0 && Math.pow(Math.abs(number), -power) < MIN_NORMAL) {
+      return error.div0
+    }
 
-  const result = Math.pow(number, power)
+    // An odd root of a negative number is real
+    if (number < 0 && !Number.isInteger(power)) {
+      const degree = Math.round(1 / power)
 
-  if (isNaN(result)) {
-    return error.num
-  }
+      if (degree % 2 !== 0 && 1 / degree === power) {
+        return finite(-Math.pow(-number, power))
+      }
+    }
 
-  return result
+    return finite(Math.pow(number, power))
+  })
 }
 
 /**
@@ -1378,19 +1156,12 @@ export function PRODUCT(...args) {
  * @returns
  */
 export function QUOTIENT(numerator, denominator) {
-  numerator = utils.parseNumber(numerator)
-  denominator = utils.parseNumber(denominator)
-  const anyError = utils.anyError(numerator, denominator)
+  return utils.catchError(() => {
+    numerator = readStrictNumber(numerator)
+    denominator = readStrictNumber(denominator)
 
-  if (anyError) {
-    return anyError
-  }
-
-  if (denominator === 0) {
-    return error.div0
-  }
-
-  return Math.trunc(numerator / denominator)
+    return finite(Math.trunc(numerator / nonZero(denominator))) + 0
+  })
 }
 
 /**
@@ -1402,13 +1173,7 @@ export function QUOTIENT(numerator, denominator) {
  * @returns
  */
 export function RADIANS(angle) {
-  angle = utils.parseNumber(angle)
-
-  if (angle instanceof Error) {
-    return angle
-  }
-
-  return (angle * Math.PI) / 180
+  return calculate(angle, (value) => value * (Math.PI / 180))
 }
 
 /**
@@ -1432,17 +1197,12 @@ export function RAND() {
  * @returns
  */
 export function RANDBETWEEN(bottom, top) {
-  bottom = utils.parseNumber(bottom)
-  top = utils.parseNumber(top)
-  const anyError = utils.anyError(bottom, top)
+  return utils.catchError(() => {
+    const smallest = Math.ceil(readStrictNumber(bottom))
+    const largest = Math.floor(readStrictNumber(top))
 
-  if (anyError) {
-    return anyError
-  }
-  // Creative Commons Attribution 3.0 License
-  // Copyright (c) 2012 eqcode
-
-  return bottom + Math.ceil((top - bottom + 1) * Math.random()) - 1
+    return smallest > largest ? error.num : smallest + Math.floor(Math.random() * (largest - smallest + 1))
+  })
 }
 
 // TODO
@@ -1566,13 +1326,7 @@ export function ROUNDUP(number, num_digits) {
  * @returns
  */
 export function SEC(number) {
-  number = utils.parseNumber(number)
-
-  if (number instanceof Error) {
-    return number
-  }
-
-  return 1 / Math.cos(number)
+  return calculate(number, (value) => 1 / Math.cos(withinCircle(value)))
 }
 
 /**
@@ -1584,13 +1338,7 @@ export function SEC(number) {
  * @returns
  */
 export function SECH(number) {
-  number = utils.parseNumber(number)
-
-  if (number instanceof Error) {
-    return number
-  }
-
-  return 2 / (Math.exp(number) + Math.exp(-number))
+  return calculate(number, (value) => 1 / Math.cosh(value))
 }
 
 /**
@@ -1662,13 +1410,7 @@ export function SIGN(number) {
  * @returns
  */
 export function SIN(number) {
-  number = utils.parseNumber(number)
-
-  if (number instanceof Error) {
-    return number
-  }
-
-  return Math.sin(number)
+  return calculate(number, (value) => Math.sin(withinCircle(value)))
 }
 
 /**
@@ -1680,13 +1422,7 @@ export function SIN(number) {
  * @returns
  */
 export function SINH(number) {
-  number = utils.parseNumber(number)
-
-  if (number instanceof Error) {
-    return number
-  }
-
-  return (Math.exp(number) - Math.exp(-number)) / 2
+  return calculate(number, Math.sinh)
 }
 
 /**
@@ -1698,17 +1434,7 @@ export function SINH(number) {
  * @returns
  */
 export function SQRT(number) {
-  number = utils.parseNumber(number)
-
-  if (number instanceof Error) {
-    return number
-  }
-
-  if (number < 0) {
-    return error.num
-  }
-
-  return Math.sqrt(number)
+  return calculate(number, Math.sqrt)
 }
 
 /**
@@ -1720,13 +1446,7 @@ export function SQRT(number) {
  * @returns
  */
 export function SQRTPI(number) {
-  number = utils.parseNumber(number)
-
-  if (number instanceof Error) {
-    return number
-  }
-
-  return Math.sqrt(number * Math.PI)
+  return utils.catchError(() => finite(Math.sqrt(readStrictNumber(number) * Math.PI)))
 }
 
 /**
@@ -1841,6 +1561,22 @@ export function SUMSQ(...args) {
   return aggregate(() => sum(collectNumbers(args).map((number) => number * number)))
 }
 
+function sumPairs(array_x, array_y, calculate) {
+  if (array_x === undefined || array_y === undefined) {
+    return error.na
+  }
+
+  return aggregate(() => {
+    const pairs = squarePairs(array_x, array_y)
+
+    if (pairs.length === 0) {
+      throw error.div0
+    }
+
+    return sum(pairs.map(([x, y]) => calculate(x, y)))
+  })
+}
+
 /**
  * Returns the sum of the difference of squares of corresponding values in two arrays.
  *
@@ -1851,20 +1587,7 @@ export function SUMSQ(...args) {
  * @returns
  */
 export function SUMX2MY2(array_x, array_y) {
-  array_x = utils.parseNumberArray(utils.flatten(array_x))
-  array_y = utils.parseNumberArray(utils.flatten(array_y))
-
-  if (utils.anyIsError(array_x, array_y)) {
-    return error.value
-  }
-
-  let result = 0
-
-  for (let i = 0; i < array_x.length; i++) {
-    result += array_x[i] * array_x[i] - array_y[i] * array_y[i]
-  }
-
-  return result
+  return sumPairs(array_x, array_y, (x, y) => x * x - y * y)
 }
 
 /**
@@ -1877,22 +1600,7 @@ export function SUMX2MY2(array_x, array_y) {
  * @returns
  */
 export function SUMX2PY2(array_x, array_y) {
-  array_x = utils.parseNumberArray(utils.flatten(array_x))
-  array_y = utils.parseNumberArray(utils.flatten(array_y))
-
-  if (utils.anyIsError(array_x, array_y)) {
-    return error.value
-  }
-
-  let result = 0
-  array_x = utils.parseNumberArray(utils.flatten(array_x))
-  array_y = utils.parseNumberArray(utils.flatten(array_y))
-
-  for (let i = 0; i < array_x.length; i++) {
-    result += array_x[i] * array_x[i] + array_y[i] * array_y[i]
-  }
-
-  return result
+  return sumPairs(array_x, array_y, (x, y) => x * x + y * y)
 }
 
 /**
@@ -1905,22 +1613,7 @@ export function SUMX2PY2(array_x, array_y) {
  * @returns
  */
 export function SUMXMY2(array_x, array_y) {
-  array_x = utils.parseNumberArray(utils.flatten(array_x))
-  array_y = utils.parseNumberArray(utils.flatten(array_y))
-
-  if (utils.anyIsError(array_x, array_y)) {
-    return error.value
-  }
-
-  let result = 0
-  array_x = utils.flatten(array_x)
-  array_y = utils.flatten(array_y)
-
-  for (let i = 0; i < array_x.length; i++) {
-    result += Math.pow(array_x[i] - array_y[i], 2)
-  }
-
-  return result
+  return sumPairs(array_x, array_y, (x, y) => (x - y) ** 2)
 }
 
 /**
@@ -1932,13 +1625,7 @@ export function SUMXMY2(array_x, array_y) {
  * @returns
  */
 export function TAN(number) {
-  number = utils.parseNumber(number)
-
-  if (number instanceof Error) {
-    return number
-  }
-
-  return Math.tan(number)
+  return calculate(number, (value) => Math.tan(withinCircle(value)))
 }
 
 /**
@@ -1950,15 +1637,7 @@ export function TAN(number) {
  * @returns
  */
 export function TANH(number) {
-  number = utils.parseNumber(number)
-
-  if (number instanceof Error) {
-    return number
-  }
-
-  const e2 = Math.exp(2 * number)
-
-  return (e2 - 1) / (e2 + 1)
+  return calculate(number, Math.tanh)
 }
 
 /**

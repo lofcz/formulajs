@@ -397,8 +397,19 @@ describe('Statistical', () => {
   })
 
   it('FREQUENCY', () => {
-    expect(statistical.FREQUENCY([79, 85, 78, 85, 50, 81, 95, 88, 97], [70, 79, 89])).to.deep.equal([1, 2, 4, 2])
-    expect(statistical.FREQUENCY([79, 85, 78, 85, 50, 81, 'invalid', 88, 97], [70, 79, 89])).to.equal(error.value)
+    expect(statistical.FREQUENCY([79, 85, 78, 85, 50, 81, 95, 88, 97], [70, 79, 89])).to.deep.equal([
+      [1],
+      [2],
+      [4],
+      [2]
+    ])
+    // text is left out
+    expect(statistical.FREQUENCY([79, 85, 78, 85, 50, 81, 'invalid', 88, 97], [70, 79, 89])).to.deep.equal([
+      [1],
+      [2],
+      [4],
+      [1]
+    ])
   })
 
   it('GAMMA', () => {
@@ -563,7 +574,7 @@ describe('Statistical', () => {
     expect(statistical.INTERCEPT([2, 3, 9, 1, 8], [6, 5, 11, 7, 5])).to.approximately(0.04838709677419217, 1e-9)
 
     expect(statistical.INTERCEPT([1, 2, 3], [1, 2, 3, 4])).to.equal(error.na)
-    expect(statistical.INTERCEPT([1, 2, 3], [1, 'invalid', 3, 4])).to.equal(error.value)
+    expect(statistical.INTERCEPT([1, 2, 3], [1, 'invalid', 3, 4])).to.equal(error.na)
   })
 
   it('KURT', () => {
@@ -594,16 +605,18 @@ describe('Statistical', () => {
   it('LINEST', () => {
     const known_y = [1, 9, 5, 7]
     const known_x = [0, 4, 2, 3]
-    expect(statistical.LINEST(known_y, known_x)).to.deep.equal([2, 1])
+    expect(statistical.LINEST(known_y, known_x)).to.deep.equal([[2, 1]])
     expect(statistical.LINEST(known_y, 'invalid')).to.equal(error.value)
   })
 
   it('LOGEST', () => {
     const known_y = [1, 9, 5, 7]
     const known_x = [0, 4, 2, 3]
-    expect(statistical.LOGEST(known_y, known_x)).to.deep.equal([1.751116, 1.194316])
+    const [[m, b]] = statistical.LOGEST(known_y, known_x)
+    expect(m).to.approximately(1.751116, 1e-6)
+    expect(b).to.approximately(1.194316, 1e-6)
     expect(statistical.LOGEST(known_y, 'invalid')).to.equal(error.value)
-    expect(statistical.LOGEST(known_y, 1)).to.equal(error.value)
+    expect(statistical.LOGEST(known_y, 1)).to.equal(error.ref)
     expect(statistical.LOGEST(known_y, true)).to.equal(error.value)
   })
 
@@ -1107,7 +1120,7 @@ describe('Statistical', () => {
     const known_y = [1, 9, 5, 7]
     const known_x = [0, 4, 2, 3]
     const new_know_x = [5, 8]
-    expect(statistical.TREND(known_y, known_x, new_know_x)).to.deep.equal([11, 17])
+    expect(statistical.TREND(known_y, known_x, new_know_x)).to.deep.equal([[11, 17]])
     expect(statistical.TREND(known_y, known_x, 'invalid')).to.equal(error.value)
   })
 

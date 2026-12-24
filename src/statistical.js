@@ -24,6 +24,15 @@ import {
   tUpperInverse
 } from './utils/special-functions.js'
 
+import {
+  confidenceInterval,
+  detectSeasonality,
+  etsModel,
+  etsStatistic,
+  forecast,
+  prepareSeries
+} from './utils/forecast-ets.js'
+import { linest, predict } from './utils/regression.js'
 import { T } from './text.js'
 
 function finiteOrNum(number) {
@@ -38,14 +47,6 @@ function sampleVariance(numbers) {
   const mean = meanOf(numbers)
 
   return numbers.reduce((sum, number) => sum + Math.pow(number - mean, 2), 0) / (numbers.length - 1)
-}
-
-function toRows(values) {
-  if (!Array.isArray(values)) {
-    return [[values]]
-  }
-
-  return values.length > 0 && Array.isArray(values[0]) ? values : [values]
 }
 
 // Pairs of numbers from two ranges of the same size; a pair with anything else in it is left out
@@ -65,6 +66,17 @@ function numberPairs(array1, array2) {
   }
 
   return pairs.filter(([first, second]) => typeof first === 'number' && typeof second === 'number')
+}
+
+// Numbers of a single value given in place of a range: a logical value or an empty cell has none
+function singleNumber(value) {
+  const number = typeof value === 'boolean' || value === null || value === '' ? null : utils.parseNumber(value)
+
+  if (number instanceof Error) {
+    return value instanceof Error ? value : []
+  }
+
+  return number === null ? [] : [number]
 }
 
 function isDegrees(deg_freedom) {
@@ -699,8 +711,8 @@ CHISQ.TEST = function (actual_range, expected_range) {
     return error.na
   }
 
-  const actual = toRows(actual_range)
-  const expected = toRows(expected_range)
+  const actual = utils.toRows(actual_range)
+  const expected = utils.toRows(expected_range)
   const rows = actual.length
   const columns = actual[0].length
 
@@ -1315,6 +1327,123 @@ export function FORECAST(x, known_ys, known_xs) {
 }
 
 /**
+ * Returns a future value based on the existing values by exponential smoothing.
+ *
+ * Category: Statistical
+ *
+ * @param {*} target_date The point of the timeline to predict a value for.
+ * @param {*} values The historical values.
+ * @param {*} timeline The dates or numbers of the values, with a constant step between them.
+ * @param {*} [seasonality] Optional. The length of the season, 0 for none and 1, the default, to detect it.
+ * @param {*} [data_completion] Optional. 1, the default, to interpolate missing points, 0 to count them as zeros.
+ * @param {*} [aggregation] Optional. How to combine values of the same time: 1 average, 2 count, 3 counta, 4 max, 5 median, 6 min, 7 sum.
+ * @returns
+ */
+FORECAST.ETS = function (target_date, values, timeline, seasonality, data_completion, aggregation) {
+  return arguments.length < 3
+    ? error.na
+    : utils.catchError(() => {
+        const model = etsModel(values, timeline, seasonality, data_completion, aggregation)
+
+        return forecast(model, target_date)
+      })
+}
+
+/**
+ * Returns a confidence interval for the forecast value at the specified target date.
+ *
+ * Category: Statistical
+ *
+ * @param {*} target_date The point of the timeline to predict a value for.
+ * @param {*} values The historical values.
+ * @param {*} timeline The dates or numbers of the values, with a constant step between them.
+ * @param {*} [confidence_level] Optional. The probability that the value lies within the interval, 0.95 if omitted.
+ * @param {*} [seasonality] Optional. The length of the season, 0 for none and 1, the default, to detect it.
+ * @param {*} [data_completion] Optional. 1, the default, to interpolate missing points, 0 to count them as zeros.
+ * @param {*} [aggregation] Optional. How to combine values of the same time: 1 average, 2 count, 3 counta, 4 max, 5 median, 6 min, 7 sum.
+ * @returns
+ */
+FORECAST.ETS.CONFINT = function (
+  target_date,
+  values,
+  timeline,
+  confidence_level,
+  seasonality,
+  data_completion,
+  aggregation
+) {
+  if (arguments.length < 3) {
+    return error.na
+  }
+
+  const level = confidence_level === undefined ? 0.95 : utils.parseNumber(confidence_level)
+
+  if (level instanceof Error) {
+    return level
+  }
+
+  if (level <= 0 || level >= 1) {
+    return error.num
+  }
+
+  return utils.catchError(() => {
+    const model = etsModel(values, timeline, seasonality, data_completion, aggregation)
+
+    return confidenceInterval(model, target_date, level)
+  })
+}
+
+/**
+ * Returns the length of the repetitive pattern Excel detects for the specified time series.
+ *
+ * Category: Statistical
+ *
+ * @param {*} values The historical values.
+ * @param {*} timeline The dates or numbers of the values, with a constant step between them.
+ * @param {*} [data_completion] Optional. 1, the default, to interpolate missing points, 0 to count them as zeros.
+ * @param {*} [aggregation] Optional. How to combine values of the same time: 1 average, 2 count, 3 counta, 4 max, 5 median, 6 min, 7 sum.
+ * @returns
+ */
+FORECAST.ETS.SEASONALITY = function (values, timeline, data_completion, aggregation) {
+  return arguments.length < 2
+    ? error.na
+    : utils.catchError(() => detectSeasonality(prepareSeries(values, timeline, data_completion, aggregation).series))
+}
+
+/**
+ * Returns a statistical value as a result of time series forecasting.
+ *
+ * Category: Statistical
+ *
+ * @param {*} values The historical values.
+ * @param {*} timeline The dates or numbers of the values, with a constant step between them.
+ * @param {*} statistic_type 1 alpha, 2 beta, 3 gamma, 4 MASE, 5 SMAPE, 6 MAE, 7 RMSE, 8 step size.
+ * @param {*} [seasonality] Optional. The length of the season, 0 for none and 1, the default, to detect it.
+ * @param {*} [data_completion] Optional. 1, the default, to interpolate missing points, 0 to count them as zeros.
+ * @param {*} [aggregation] Optional. How to combine values of the same time: 1 average, 2 count, 3 counta, 4 max, 5 median, 6 min, 7 sum.
+ * @returns
+ */
+FORECAST.ETS.STAT = function (values, timeline, statistic_type, seasonality, data_completion, aggregation) {
+  if (arguments.length < 3) {
+    return error.na
+  }
+
+  const type = utils.truncate(utils.parseNumber(statistic_type))
+
+  if (type instanceof Error) {
+    return type
+  }
+
+  if (type < 1 || type > 8) {
+    return error.num
+  }
+
+  return utils.catchError(() =>
+    etsStatistic(etsModel(values, timeline, seasonality, data_completion, aggregation), type)
+  )
+}
+
+/**
  * Returns a frequency distribution as a vertical array.
  *
  * Category: Statistical
@@ -1324,38 +1453,48 @@ export function FORECAST(x, known_ys, known_xs) {
  * @returns
  */
 export function FREQUENCY(data_array, bins_array) {
-  data_array = utils.parseNumberArray(utils.flatten(data_array))
-  bins_array = utils.parseNumberArray(utils.flatten(bins_array))
-
-  if (utils.anyIsError(data_array, bins_array)) {
-    return error.value
+  if (data_array === undefined || bins_array === undefined) {
+    return error.na
   }
 
-  const n = data_array.length
-  const b = bins_array.length
-  const r = []
+  const values = Array.isArray(data_array) ? utils.numbersIn(data_array) : singleNumber(data_array)
 
-  for (let i = 0; i <= b; i++) {
-    r[i] = 0
+  if (values instanceof Error) {
+    return values
+  }
 
-    for (let j = 0; j < n; j++) {
-      if (i === 0) {
-        if (data_array[j] <= bins_array[0]) {
-          r[0] += 1
-        }
-      } else if (i < b) {
-        if (data_array[j] > bins_array[i - 1] && data_array[j] <= bins_array[i]) {
-          r[i] += 1
-        }
-      } else if (i === b) {
-        if (data_array[j] > bins_array[b - 1]) {
-          r[b] += 1
-        }
+  // An error among the bins is no bin
+  const bins = Array.isArray(bins_array)
+    ? bins_array.flat(Infinity).filter((bin) => typeof bin === 'number')
+    : singleNumber(bins_array)
+
+  // Without bins Excel still returns the two counts of a single one
+  if (bins instanceof Error || bins.length === 0) {
+    return [[0], [values.length]]
+  }
+
+  const sorted = bins.map((bin, index) => ({ bin, index })).sort((a, b) => a.bin - b.bin || a.index - b.index)
+  const counts = new Array(bins.length + 1).fill(0)
+
+  for (const number of values) {
+    // The first bin that is not below the number
+    let low = 0
+    let high = sorted.length
+
+    while (low < high) {
+      const middle = (low + high) >> 1
+
+      if (sorted[middle].bin < number) {
+        low = middle + 1
+      } else {
+        high = middle
       }
     }
+
+    counts[low < sorted.length ? sorted[low].index : bins.length]++
   }
 
-  return r
+  return counts.map((count) => [count])
 }
 
 /**
@@ -1547,82 +1686,7 @@ export function GEOMEAN() {
  * @returns
  */
 export function GROWTH(known_y, known_x, new_x, use_const) {
-  // Credits: Ilmari Karonen (http://stackoverflow.com/questions/14161990/how-to-implement-growth-function-in-javascript)
-  known_y = utils.parseNumberArray(utils.flatten(known_y))
-
-  if (known_y instanceof Error) {
-    return known_y
-  }
-
-  // Default values for optional parameters:
-  let i
-
-  if (known_x === undefined) {
-    known_x = []
-
-    for (i = 1; i <= known_y.length; i++) {
-      known_x.push(i)
-    }
-  }
-
-  if (new_x === undefined) {
-    new_x = known_x
-  }
-
-  known_x = utils.parseNumberArray(utils.flatten(known_x))
-  new_x = utils.parseNumberArray(utils.flatten(new_x))
-
-  if (utils.anyIsError(known_x, new_x)) {
-    return error.value
-  }
-
-  if (use_const === undefined) {
-    use_const = true
-  }
-
-  // Calculate sums over the data:
-  const n = known_y.length
-
-  let avg_x = 0
-  let avg_y = 0
-  let avg_xy = 0
-  let avg_xx = 0
-
-  for (i = 0; i < n; i++) {
-    const x = known_x[i]
-    const y = Math.log(known_y[i])
-
-    avg_x += x
-    avg_y += y
-    avg_xy += x * y
-    avg_xx += x * x
-  }
-
-  avg_x /= n
-  avg_y /= n
-  avg_xy /= n
-  avg_xx /= n
-
-  // Compute linear regression coefficients:
-  let beta
-  let alpha
-
-  if (use_const) {
-    beta = (avg_xy - avg_x * avg_y) / (avg_xx - avg_x * avg_x)
-    alpha = avg_y - beta * avg_x
-  } else {
-    beta = avg_xy / avg_xx
-    alpha = 0
-  }
-
-  // Compute and return result array:
-  const new_y = []
-
-  for (i = 0; i < new_x.length; i++) {
-    new_y.push(Math.exp(alpha + beta * new_x[i]))
-  }
-
-  return new_y
+  return known_y === undefined ? error.na : utils.catchError(() => predict(known_y, known_x, new_x, use_const, true))
 }
 
 /**
@@ -1720,18 +1784,30 @@ HYPGEOM.DIST = function (sample_s, number_sample, population_s, number_pop, cumu
  * @returns
  */
 export function INTERCEPT(known_y, known_x) {
-  known_y = utils.parseNumberArray(known_y)
-  known_x = utils.parseNumberArray(known_x)
-
-  if (utils.anyIsError(known_y, known_x)) {
-    return error.value
-  }
-
-  if (known_y.length !== known_x.length) {
+  if (known_y === undefined || known_x === undefined) {
     return error.na
   }
 
-  return FORECAST(0, known_y, known_x)
+  const pairs = numberPairs(known_y, known_x)
+
+  if (pairs instanceof Error) {
+    return pairs
+  }
+
+  const ys = pairs.map(([y]) => y)
+  const xs = pairs.map(([, x]) => x)
+  const ymean = meanOf(ys)
+  const xmean = meanOf(xs)
+
+  let products = 0
+  let squares = 0
+
+  for (let i = 0; i < pairs.length; i++) {
+    products += (xs[i] - xmean) * (ys[i] - ymean)
+    squares += Math.pow(xs[i] - xmean, 2)
+  }
+
+  return squares === 0 ? error.div0 : ymean - (products / squares) * xmean
 }
 
 /**
@@ -1811,30 +1887,8 @@ export function LARGE(array, k) {
  - If known_x's is omitted, it is assumed to be the array {1,2,3,...} that is the same size as known_y's.
  * @returns
  */
-export function LINEST(known_y, known_x) {
-  known_y = utils.parseNumberArray(utils.flatten(known_y))
-  known_x = utils.parseNumberArray(utils.flatten(known_x))
-
-  if (utils.anyIsError(known_y, known_x)) {
-    return error.value
-  }
-
-  const ymean = jStat.mean(known_y)
-  const xmean = jStat.mean(known_x)
-  const n = known_x.length
-
-  let num = 0
-  let den = 0
-
-  for (let i = 0; i < n; i++) {
-    num += (known_x[i] - xmean) * (known_y[i] - ymean)
-    den += Math.pow(known_x[i] - xmean, 2)
-  }
-
-  const m = num / den
-  const b = ymean - m * xmean
-
-  return [m, b]
+export function LINEST(known_y, known_x, use_const, stats) {
+  return known_y === undefined ? error.na : utils.catchError(() => linest(known_y, known_x, use_const, stats, false))
 }
 
 // According to Microsoft:
@@ -1854,28 +1908,8 @@ export function LINEST(known_y, known_x) {
  - If known_x's is omitted, it is assumed to be the array {1,2,3,...} that is the same size as known_y's.
  * @returns
  */
-export function LOGEST(known_y, known_x) {
-  known_y = utils.parseNumberArray(utils.flatten(known_y))
-  known_x = utils.parseNumberArray(utils.flatten(known_x))
-
-  if (utils.anyIsError(known_y, known_x)) {
-    return error.value
-  }
-
-  if (known_y.length !== known_x.length) {
-    return error.value
-  }
-
-  for (let i = 0; i < known_y.length; i++) {
-    known_y[i] = Math.log(known_y[i])
-  }
-
-  const result = LINEST(known_y, known_x)
-
-  result[0] = Math.round(Math.exp(result[0]) * 1000000) / 1000000
-  result[1] = Math.round(Math.exp(result[1]) * 1000000) / 1000000
-
-  return result
+export function LOGEST(known_y, known_x, use_const, stats) {
+  return known_y === undefined ? error.na : utils.catchError(() => linest(known_y, known_x, use_const, stats, true))
 }
 
 export const LOGNORM = {}
@@ -3266,25 +3300,8 @@ export { T }
  * @param {*} [new_xs] Optional. New x-values for which you want TREND to return corresponding y-values.
  * @returns
  */
-export function TREND(known_ys, known_xs, new_xs) {
-  known_ys = utils.parseNumberArray(utils.flatten(known_ys))
-  known_xs = utils.parseNumberArray(utils.flatten(known_xs))
-  new_xs = utils.parseNumberArray(utils.flatten(new_xs))
-
-  if (utils.anyIsError(known_ys, known_xs, new_xs)) {
-    return error.value
-  }
-
-  const linest = LINEST(known_ys, known_xs)
-  const m = linest[0]
-  const b = linest[1]
-  const result = []
-
-  new_xs.forEach((x) => {
-    result.push(m * x + b)
-  })
-
-  return result
+export function TREND(known_y, known_x, new_x, use_const) {
+  return known_y === undefined ? error.na : utils.catchError(() => predict(known_y, known_x, new_x, use_const, false))
 }
 
 /**

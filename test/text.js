@@ -445,6 +445,27 @@ describe('Text', () => {
     expect(text.TEXTJOIN(' ', true)).to.equal(error.na)
   })
 
+  // recorded in Excel
+  it('TEXTJOIN and TEXTSPLIT read their errors in the order of Excel', () => {
+    expect(text.TEXTJOIN([[error.na, '-']], 'x', 'a')).to.equal(error.value)
+    expect(text.TEXTJOIN(error.na, 'x', 'a')).to.equal(error.na)
+    expect(text.TEXTJOIN([['-', error.na]], true, 'a', error.div0)).to.equal(error.div0)
+    expect(text.TEXTSPLIT('', ',')).to.equal(error.value)
+    expect(text.TEXTSPLIT(null, ',')).to.equal(error.value)
+    expect(text.TEXTSPLIT('', error.na)).to.equal(error.na)
+    expect(text.TEXTSPLIT('1,2', '', error.na)).to.equal(error.na)
+    expect(text.TEXTSPLIT('1,2', [['', error.na]])).to.equal(error.value)
+    expect(text.TEXTSPLIT(',', ',', undefined, true)).to.equal(error.calc)
+    expect(text.TEXTSPLIT('1,2;3', ',', ';', undefined, undefined, undefined)).to.deep.equal([
+      ['1', '2'],
+      ['3', null]
+    ])
+    expect(text.TEXTSPLIT('1,2;3', ',', ';')).to.deep.equal([
+      ['1', '2'],
+      ['3', error.na]
+    ])
+  })
+
   it('TRIM', () => {
     expect(text.TRIM(undefined)).to.equal('')
     expect(text.TRIM(error.na)).to.equal(error.na)

@@ -3,11 +3,12 @@ import { catchError, parseBool } from './common.js'
 import { toNumber } from './convert.js'
 
 // Arrays and scalar arguments of the lookup and dynamic array functions. Arrays are rows of cells, a flat array is a
-// single row, and an argument that is null or undefined counts as left out. The functions throw the error objects of
+// single row. An argument that is undefined was left out and gets its default; null is an empty cell, which reads as 0. The functions throw the error objects of
 // a formula; catchError at the exported functions returns them.
 
-const MAX_ROWS = 1048576
-const MAX_COLUMNS = 16384
+// Excel lets an array have as many columns as rows, more than a sheet has
+const MAX_LENGTH = 1048576
+const MAX_INTEGER = 2147483647
 // Larger arrays are not built, although a sheet would hold them
 export const MAX_CELLS = 2 ** 25
 
@@ -106,7 +107,7 @@ function scalarArg(v) {
 }
 
 export function num(v, def = 0) {
-  if (isBlank(v)) {
+  if (v === undefined) {
     return def
   }
   const number = toNumber(scalarArg(v))
@@ -117,14 +118,14 @@ export function num(v, def = 0) {
 }
 
 export function int(v, def = 0) {
-  if (isBlank(v)) {
+  if (v === undefined) {
     return def
   }
   return Math.trunc(num(v))
 }
 
 export function bool(v, def) {
-  if (isBlank(v)) {
+  if (v === undefined) {
     return def
   }
   // Unlike elsewhere a number in a text is no logical value here
@@ -135,8 +136,9 @@ export function bool(v, def) {
   return logical
 }
 
+/** The value of a cell a lookup lands on: an empty one reads as 0, a missing element of an array stays missing. */
 export function blankTo0(v) {
-  return isBlank(v) ? 0 : v
+  return v === null ? 0 : v
 }
 
 /**
@@ -212,18 +214,55 @@ export function vectorOf(a) {
   return null
 }
 
+/** Refuse an array that is longer than Excel allows, or that would take too much memory. */
 export function checkSize(rows, cols) {
-  if (rows > MAX_ROWS || cols > MAX_COLUMNS) {
-    throw error.value
-  }
-  if (rows * cols > MAX_CELLS) {
+  if (rows > MAX_LENGTH || cols > MAX_LENGTH || rows * cols > MAX_CELLS) {
     throw error.num
   }
 }
 
-export function padValue(v) {
-  if (isBlank(v)) {
-    return error.na
+/** The numbers of rows and columns of a new array; an error in the others comes before a wrong size. */
+export function newSize(rows, columns, ...others) {
+  const sizes = [num(rows, 1), num(columns, 1)]
+  const values = others.map(([value, def]) => num(value, def))
+  const [r, c] = sizes.map(Math.trunc)
+
+  if (sizes.some((size) => size < 0) || r > MAX_LENGTH || c > MAX_LENGTH) {
+    throw error.value
   }
-  return single(v)
+  if (r === 0 || c === 0) {
+    throw error.calc
+  }
+  checkSize(r, c)
+
+  return [r, c, ...values]
+}
+
+/** A number of rows or columns to expand to. */
+export function expandedSize(v, size) {
+  const n = int(v, size)
+  if (n > MAX_INTEGER) {
+    throw error.value
+  }
+  return n
+}
+
+/** The arrays given to a function that puts them together; an error in place of one is the result. */
+export function arraysOf(values) {
+  const failed = values.find((v) => v instanceof Error)
+  if (failed) {
+    throw failed
+  }
+  return values.map(to2D)
+}
+
+/** An array to search. An argument left out is #VALUE!, as is a text for VLOOKUP, HLOOKUP and MATCH. */
+export function searched(v, { allowsText = false } = {}) {
+  if (v instanceof Error) {
+    throw v
+  }
+  if (v === undefined || (!allowsText && typeof v === 'string' && toNumber(v) instanceof Error)) {
+    throw error.value
+  }
+  return to2D(v)
 }

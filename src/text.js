@@ -1326,7 +1326,8 @@ export function TEXTJOIN(delimiter, ignore_empty, ...args) {
   const delimiters = toTexts(delimiter)
   const ignoreEmpty = ignore_empty === undefined || toLogical(ignore_empty)
   const texts = toTexts(args)
-  const someError = [...delimiters, ignoreEmpty, ...texts].find((value) => value instanceof Error)
+  // an error among several delimiters comes last
+  const someError = [delimiter, ignoreEmpty, ...texts, ...delimiters].find((value) => value instanceof Error)
 
   if (someError) {
     return someError
@@ -1375,7 +1376,7 @@ function splitText(text, delimiters, ignoreCase) {
  * @param {*} [pad_with] Optional. The value that fills up shorter rows. Default is #N/A.
  * @returns
  */
-export function TEXTSPLIT(text, col_delimiter, row_delimiter, ignore_empty, match_mode, pad_with = error.na) {
+export function TEXTSPLIT(text, col_delimiter, row_delimiter, ignore_empty, match_mode, pad_with) {
   if (arguments.length < 2) {
     return error.value
   }
@@ -1387,15 +1388,27 @@ export function TEXTSPLIT(text, col_delimiter, row_delimiter, ignore_empty, matc
   const delimiters = [...colDelimiters, ...rowDelimiters]
   const ignoreEmpty = toLogical(ignore_empty)
   const ignoreCase = toOption(match_mode)
-  const someError = [text, ...delimiters, ignoreEmpty, ignoreCase].find((value) => value instanceof Error)
+  const someError = [text, col_delimiter, row_delimiter, ignoreEmpty, ignoreCase].find(
+    (value) => value instanceof Error
+  )
 
   if (someError) {
     return someError
   }
 
-  if (delimiters.length === 0 || delimiters.includes('') || Array.isArray(pad_with)) {
+  // of an empty delimiter and an error among several ones, the first counts
+  const wrong = delimiters.find((delimiter) => delimiter === '' || delimiter instanceof Error)
+
+  if (wrong instanceof Error) {
+    return wrong
+  }
+
+  if (text === '' || delimiters.length === 0 || wrong === '' || Array.isArray(pad_with)) {
     return error.value
   }
+
+  // written empty, it pads with empty cells
+  const pad = arguments.length < 6 ? error.na : (pad_with ?? null)
 
   const split = (value, by) => {
     const parts = by.length > 0 ? splitText(value, by, ignoreCase) : [value]
@@ -1417,7 +1430,7 @@ export function TEXTSPLIT(text, col_delimiter, row_delimiter, ignore_empty, matc
     return error.num
   }
 
-  return rows.map((row) => [...row, ...Array(width - row.length).fill(pad_with)])
+  return rows.map((row) => [...row, ...Array(width - row.length).fill(pad)])
 }
 
 /**

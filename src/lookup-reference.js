@@ -1,16 +1,19 @@
 import * as error from './utils/error.js'
 import * as utils from './utils/common.js'
 import {
+  arraysOf,
   blankTo0,
   bool,
   checkSize,
+  expandedSize,
   flatten,
   int,
   isBlank,
   lift,
   lookupResult,
+  newSize,
   num,
-  padValue,
+  searched,
   single,
   to2D,
   transpose,
@@ -52,7 +55,7 @@ function parseSearchMode(v, matchMode) {
 }
 
 function tableLookup(lookupValue, table, index, rangeLookup, horizontal) {
-  const t = to2D(table)
+  const t = searched(table)
   const keys = horizontal ? t[0] : t.map((r) => r[0])
   const size = horizontal ? t.length : t[0].length
   const vector = new LookupVector(keys, lookupValue)
@@ -91,7 +94,7 @@ function includeFlag(v) {
 }
 
 function parseOrder(v) {
-  const o = int(v, 1)
+  const o = Math.floor(num(v, 1))
   if (o !== 1 && o !== -1) {
     throw error.value
   }
@@ -126,17 +129,6 @@ function uniqueKey(line) {
     .join('\u0000')
 }
 
-function dimension(v, def) {
-  const n = int(v, def)
-  if (n < 0) {
-    throw error.value
-  }
-  if (n === 0) {
-    throw error.calc
-  }
-  return n
-}
-
 /** [start, end) of the slice kept by TAKE (count > 0 from the start). */
 function takeSpan(count, size) {
   if (count === 0) {
@@ -160,12 +152,13 @@ function slice2D(a, [r0, r1], [c0, c1]) {
 }
 
 function toVector(array, ignore, scanByColumn) {
+  const a = arraysOf([array])[0]
   const mode = int(ignore, 0)
   if (mode < 0 || mode > 3) {
     throw error.value
   }
   const byCol = bool(scanByColumn, false)
-  const values = flatten(to2D(array), byCol).filter((v) => {
+  const values = flatten(a, byCol).filter((v) => {
     if ((mode === 1 || mode === 3) && isBlank(v)) {
       return false
     }
@@ -177,12 +170,17 @@ function toVector(array, ignore, scanByColumn) {
   if (values.length === 0) {
     throw error.calc
   }
+  checkSize(values.length, 1)
   return values
 }
 
 function wrap(vector, wrapCount, padWith, byCol) {
+  if (vector instanceof Error) {
+    throw vector
+  }
   const vec = vectorOf(to2D(vector))
-  if (!vec) {
+  // one empty cell is no vector, unlike a missing element of an array
+  if (!vec || vector === undefined || (vec.length === 1 && vec[0] === null)) {
     throw error.value
   }
   const count = int(wrapCount)
@@ -192,7 +190,7 @@ function wrap(vector, wrapCount, padWith, byCol) {
   if (count >= vec.length) {
     return byCol ? vec.map((v) => [v]) : [vec.slice()]
   }
-  const pad = padValue(padWith)
+  const pad = padWith === undefined ? error.na : single(padWith)
   const lines = Math.ceil(vec.length / count)
   const out = []
   for (let i = 0; i < lines; i += 1) {
@@ -359,8 +357,8 @@ export function DROP(array, rows, columns) {
 
   return utils.catchError(() => {
     const a = to2D(array)
-    const rs = isBlank(rows) ? [0, a.length] : dropSpan(int(rows), a.length)
-    const cs = isBlank(columns) ? [0, a[0].length] : dropSpan(int(columns), a[0].length)
+    const rs = rows === undefined ? [0, a.length] : dropSpan(int(rows), a.length)
+    const cs = columns === undefined ? [0, a[0].length] : dropSpan(int(columns), a[0].length)
     return slice2D(a, rs, cs)
   })
 }
@@ -381,14 +379,19 @@ export function EXPAND(array, rows, columns, pad_with) {
   }
 
   return utils.catchError(() => {
-    const a = to2D(array)
-    const r = isBlank(rows) ? a.length : int(rows)
-    const c = isBlank(columns) ? a[0].length : int(columns)
-    if (r < a.length || c < a[0].length) {
+    const [a] = arraysOf([array])
+    const r = expandedSize(rows, a.length)
+    const c = expandedSize(columns, a[0].length)
+    // an array is refused even when there is nothing to pad
+    if (Array.isArray(pad_with)) {
       throw error.value
     }
     checkSize(r, c)
-    const pad = padValue(pad_with)
+    if (r < a.length || c < a[0].length) {
+      throw error.value
+    }
+    // written empty, it pads with empty cells
+    const pad = arguments.length < 4 ? error.na : (pad_with ?? null)
     const out = new Array(r)
     for (let i = 0; i < r; i += 1) {
       const row = new Array(c)
@@ -459,9 +462,10 @@ export function HLOOKUP(lookup_value, table_array, row_index_num, range_lookup) 
     return error.na
   }
 
-  return utils.catchError(() => {
-    return tableLookup(lookup_value, table_array, row_index_num, range_lookup, true)
-  })
+  // left out it is TRUE, but written empty it is FALSE
+  const isRange = arguments.length < 4 ? true : (range_lookup ?? null)
+
+  return utils.catchError(() => tableLookup(lookup_value, table_array, row_index_num, isRange, true))
 }
 
 /**
@@ -479,8 +483,12 @@ export function HSTACK(...arrays) {
   }
 
   return utils.catchError(() => {
-    const parts = arrays.map(to2D)
-    const rows = Math.max(...parts.map((p) => p.length))
+    const parts = arraysOf(arrays)
+    const rows = parts.reduce((max, p) => Math.max(max, p.length), 0)
+    checkSize(
+      rows,
+      parts.reduce((sum, p) => sum + p[0].length, 0)
+    )
     const out = []
     for (let r = 0; r < rows; r += 1) {
       const row = []
@@ -518,7 +526,7 @@ export function INDEX(array, row_num, column_num, area_num) {
   }
 
   return utils.catchError(() => {
-    if (!isBlank(area_num)) {
+    if (area_num !== undefined) {
       const area = int(area_num)
       if (area < 1) {
         throw error.value
@@ -556,7 +564,7 @@ export function INDEX(array, row_num, column_num, area_num) {
       } else {
         out = [[a[ri - 1][ci - 1]]]
       }
-      return lookupResult(out)
+      return out.length === 1 && out[0].length === 1 ? out[0][0] : out
     })
   })
 }
@@ -579,10 +587,10 @@ export function LOOKUP(lookup_value, lookup_vector, result_vector) {
   }
 
   return utils.catchError(() => {
-    const lv = to2D(lookup_vector)
+    const lv = searched(lookup_vector, { allowsText: true })
     let keys
     let results
-    if (isBlank(result_vector)) {
+    if (result_vector === undefined && arguments.length < 3) {
       // Array form: search the first row/column along the longer dimension,
       // return from the last row/column.
       if (lv[0].length > lv.length) {
@@ -594,7 +602,7 @@ export function LOOKUP(lookup_value, lookup_vector, result_vector) {
       }
     } else {
       keys = vectorOf(lv)
-      results = vectorOf(to2D(result_vector))
+      results = vectorOf(searched(result_vector, { allowsText: true }))
       if (!keys || !results) {
         throw error.na
       }
@@ -626,11 +634,12 @@ export function MATCH(lookup_value, lookup_array, match_type) {
   }
 
   return utils.catchError(() => {
-    const vec = vectorOf(to2D(lookup_array))
+    const vec = vectorOf(searched(lookup_array))
     if (!vec) {
       throw error.na
     }
-    const mt = Math.sign(int(match_type, 1))
+    // left out it is 1, but written empty it is 0
+    const mt = arguments.length < 3 ? 1 : Math.sign(int(match_type ?? null))
     const vector = new LookupVector(vec, lookup_value)
     return lift([lookup_value], (v) => {
       const value = lookupValueOf(v)
@@ -654,11 +663,7 @@ export function MATCH(lookup_value, lookup_array, match_type) {
  */
 export function RANDARRAY(rows, columns, min, max, whole_number) {
   return utils.catchError(() => {
-    const r = dimension(rows, 1)
-    const c = dimension(columns, 1)
-    checkSize(r, c)
-    const lo = num(min, 0)
-    const hi = num(max, 1)
+    const [r, c, lo, hi] = newSize(rows, columns, [min, 0], [max, 1])
     const whole = bool(whole_number, false)
     if (lo > hi) {
       throw error.value
@@ -717,11 +722,7 @@ export function ROWS(array) {
  */
 export function SEQUENCE(rows, columns, start, step) {
   return utils.catchError(() => {
-    const r = dimension(rows, 1)
-    const c = dimension(columns, 1)
-    checkSize(r, c)
-    const s = num(start, 1)
-    const st = num(step, 1)
+    const [r, c, s, st] = newSize(rows, columns, [start, 1], [step, 1])
     const out = new Array(r)
     for (let i = 0; i < r; i += 1) {
       const row = new Array(c)
@@ -857,8 +858,8 @@ export function TAKE(array, rows, columns) {
 
   return utils.catchError(() => {
     const a = to2D(array)
-    const rs = isBlank(rows) ? [0, a.length] : takeSpan(int(rows), a.length)
-    const cs = isBlank(columns) ? [0, a[0].length] : takeSpan(int(columns), a[0].length)
+    const rs = rows === undefined ? [0, a.length] : takeSpan(int(rows), a.length)
+    const cs = columns === undefined ? [0, a[0].length] : takeSpan(int(columns), a[0].length)
     return slice2D(a, rs, cs)
   })
 }
@@ -912,13 +913,26 @@ export function TOROW(array, ignore, scan_by_column) {
  * @returns
  */
 export function TRANSPOSE(array) {
-  if (!array) {
+  if (arguments.length < 1) {
     return error.na
   }
 
-  const matrix = utils.fillMatrix(array)
+  if (array instanceof Error) {
+    return array
+  }
 
-  return utils.transpose(matrix)
+  if (Array.isArray(array) && array.length === 0) {
+    return []
+  }
+
+  const matrix = to2D(array)
+
+  // an empty cell on its own becomes 0; the elements of an array stay empty
+  if (array === undefined || (matrix.length === 1 && matrix[0].length === 1 && matrix[0][0] === null)) {
+    return [[0]]
+  }
+
+  return transpose(matrix)
 }
 
 /**
@@ -1038,9 +1052,10 @@ export function VLOOKUP(lookup_value, table_array, col_index_num, range_lookup) 
     return error.na
   }
 
-  return utils.catchError(() => {
-    return tableLookup(lookup_value, table_array, col_index_num, range_lookup, false)
-  })
+  // left out it is TRUE, but written empty it is FALSE
+  const isRange = arguments.length < 4 ? true : (range_lookup ?? null)
+
+  return utils.catchError(() => tableLookup(lookup_value, table_array, col_index_num, isRange, false))
 }
 
 /**
@@ -1058,8 +1073,12 @@ export function VSTACK(...arrays) {
   }
 
   return utils.catchError(() => {
-    const parts = arrays.map(to2D)
-    const cols = Math.max(...parts.map((p) => p[0].length))
+    const parts = arraysOf(arrays)
+    const cols = parts.reduce((max, p) => Math.max(max, p[0].length), 0)
+    checkSize(
+      parts.reduce((sum, p) => sum + p.length, 0),
+      cols
+    )
     const out = []
     parts.forEach((p) => {
       p.forEach((line) => {

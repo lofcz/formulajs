@@ -1130,9 +1130,12 @@ describe('Lookup Reference', () => {
       expect(lookup.MATCH('jimc', ['jima', 4, null, undefined, 'jimc', 'bernie'], 0)).to.equal(5)
     })
 
-    it('should work with a single value lookup_array', () => {
-      expect(lookup.MATCH('test', 'test')).to.equal(1)
-      expect(lookup.MATCH('test', 'test', 0)).to.equal(1)
+    // recorded in Excel
+    it('should refuse a text as lookup_array, but search in a single number or cell', () => {
+      expect(lookup.MATCH('x', 'x', 0)).to.equal(error.value)
+      expect(lookup.MATCH(5, 'x', 0)).to.equal(error.value)
+      expect(lookup.MATCH(1, 5, 0)).to.equal(error.na)
+      expect(lookup.MATCH('x', [['x']], 0)).to.equal(1)
     })
   })
 
@@ -2351,7 +2354,7 @@ describe('Lookup Reference', () => {
                   ['ITEM_4', 'ITEM_5', 'ITEM_6'],
                   ['ITEM_7', 'ITEM_8', 'ITEM_9']
                 ],
-                null,
+                undefined,
                 -1
               )
             ).to.eql([['ITEM_3'], ['ITEM_6'], ['ITEM_9']])
@@ -2626,9 +2629,98 @@ describe('Lookup Reference', () => {
       ])
     ).to.eql([
       [1, 4],
-      [0, 5],
-      [3, 0]
+      [null, 5],
+      [3, undefined]
     ])
+    // recorded in Excel: an empty cell on its own is 0, the elements of an array stay empty
+    expect(lookup.TRANSPOSE(null)).to.eql([[0]])
+    expect(lookup.TRANSPOSE([[null]])).to.eql([[0]])
+    expect(lookup.TRANSPOSE('')).to.eql([['']])
+    expect(lookup.TRANSPOSE(error.div0)).to.equal(error.div0)
+  })
+
+  // recorded in Excel
+  describe('sizes, empty and missing arguments', () => {
+    it('SEQUENCE and RANDARRAY read all arguments before the sizes', () => {
+      expect(lookup.SEQUENCE(null)).to.equal(error.calc)
+      expect(lookup.SEQUENCE(undefined, undefined)).to.eql([[1]])
+      expect(lookup.SEQUENCE(-0.5)).to.equal(error.value)
+      expect(lookup.SEQUENCE(0, -1)).to.equal(error.value)
+      expect(lookup.SEQUENCE(1048577, 0)).to.equal(error.value)
+      expect(lookup.SEQUENCE(0, 1, error.na)).to.equal(error.na)
+      expect(lookup.SEQUENCE(1, 16385)[0].length).to.equal(16385)
+    })
+
+    it('EXPAND', () => {
+      expect(lookup.EXPAND([[1], [2]], null)).to.equal(error.value)
+      expect(lookup.EXPAND(1, 1, 1, [['p']])).to.equal(error.value)
+      expect(lookup.EXPAND(1, 1, 2, undefined)).to.eql([[1, null]])
+      expect(lookup.EXPAND(error.na, 0)).to.equal(error.na)
+      expect(lookup.EXPAND(1, 1, 16385)[0].length).to.equal(16385)
+      expect(lookup.EXPAND(1, 1, 1048577)).to.equal(error.num)
+      expect(lookup.EXPAND(1, 1, 2147483648)).to.equal(error.value)
+    })
+
+    it('SORT and SORTBY round the order down', () => {
+      expect(lookup.SORT([[1], [2]], 1, -0.5)).to.eql([[2], [1]])
+      expect(lookup.SORT([[1], [2]], 1, -1.5)).to.equal(error.value)
+      expect(lookup.SORT([[1], [2]], 1, 1.9)).to.eql([[1], [2]])
+      expect(lookup.SORTBY([[1], [2]], [[1], [2]], -0.5)).to.eql([[2], [1]])
+    })
+
+    it('WRAPROWS and WRAPCOLS refuse one empty cell', () => {
+      expect(lookup.WRAPROWS(null, 0)).to.equal(error.value)
+      expect(lookup.WRAPCOLS([[null]], 1, 0)).to.equal(error.value)
+      expect(lookup.WRAPROWS([[null], [null]], 1)).to.eql([[null], [null]])
+      expect(lookup.WRAPROWS('', 1)).to.eql([['']])
+    })
+
+    it('stacked arrays have at most 1048576 rows or columns', () => {
+      const long = lookup.SEQUENCE(1048576)
+
+      expect(lookup.VSTACK(long, 1)).to.equal(error.num)
+      expect(lookup.TOCOL([long.map(([value]) => value), long.map(([value]) => value)])).to.equal(error.num)
+      expect(lookup.VSTACK(1, error.na)).to.equal(error.na)
+      expect(lookup.TOCOL(error.na, 2)).to.equal(error.na)
+    })
+
+    it('TAKE reads an empty cell as 0', () => {
+      expect(lookup.TAKE([[1], [2]], null)).to.equal(error.calc)
+      expect(lookup.TAKE([[1], [2]], undefined, 1)).to.eql([[1], [2]])
+    })
+
+    it('a lookup keeps a missing element missing and reads an empty cell as 0', () => {
+      expect(lookup.VLOOKUP(1, [[1, undefined]], 2, false)).to.equal(undefined)
+      expect(lookup.VLOOKUP(1, [[1, null]], 2, false)).to.equal(0)
+      expect(lookup.HLOOKUP(2, 'x', 2)).to.equal(error.value)
+      expect(lookup.HLOOKUP(2, '5', 2)).to.equal(error.na)
+      expect(lookup.LOOKUP('a', 'a')).to.equal('a')
+    })
+
+    it('VLOOKUP and MATCH search for the exact value when the last argument is written empty', () => {
+      expect(
+        lookup.VLOOKUP(
+          2,
+          [
+            [1, 'a'],
+            [3, 'b']
+          ],
+          2,
+          undefined
+        )
+      ).to.equal(error.na)
+      expect(
+        lookup.VLOOKUP(
+          2,
+          [
+            [1, 'a'],
+            [3, 'b']
+          ],
+          2
+        )
+      ).to.equal('a')
+      expect(lookup.MATCH(2, [[1], [3]], undefined)).to.equal(error.na)
+    })
   })
 
   it('UNIQUE', () => {
@@ -3518,7 +3610,8 @@ describe('Lookup Reference', () => {
     expect(lookup.INDEX(cells, 0, 2)).to.eql([[2], [4]])
     expect(lookup.INDEX(cells, [[1], [2]], 1)).to.eql([[1], [3]])
     expect(lookup.INDEX(cells, 1, 1, 2)).to.equal(error.ref)
-    expect(lookup.INDEX([[null]], 1, 1)).to.equal(0)
+    // recorded in Excel: an empty element of an array stays empty
+    expect(lookup.INDEX([[null]], 1, 1)).to.equal(null)
   })
 
   it('FILTER', () => {

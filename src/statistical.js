@@ -54,6 +54,7 @@ import {
   prepareSeries
 } from './utils/forecast-ets.js'
 import { linest, predict } from './utils/regression.js'
+import { roundDecimals } from './utils/rounding.js'
 import { T } from './text.js'
 
 // The number of objects PERMUT and PERMUTATIONA take stays below this
@@ -676,7 +677,19 @@ CHISQ.TEST = function (actual_range, expected_range) {
   return deg_freedom < 1 ? error.na : gammaTails(deg_freedom / 2, chi / 2).upper
 }
 
-export const CONFIDENCE = {}
+/**
+ * Returns the confidence interval for a population mean.
+ *
+ * Category: Compatibility
+ *
+ * @param {*} alpha The significance level, 0.05 for a confidence level of 95 percent.
+ * @param {*} standard_dev The population standard deviation, assumed to be known.
+ * @param {*} size The sample size.
+ * @returns
+ */
+export function CONFIDENCE(alpha, standard_dev, size) {
+  return arguments.length < 3 ? error.na : CONFIDENCE.NORM(alpha, standard_dev, size)
+}
 
 /**
  * Returns the confidence interval for a population mean.
@@ -2167,7 +2180,49 @@ PERCENTILE.INC = function (array, k) {
   return aggregate(() => percentileInclusive(rangeNumbers(array), k))
 }
 
-export const PERCENTRANK = {}
+// Rank of x among the numbers, counted from 0 and interpolated between two of them, as the share `shareOf` makes of it
+function percentRank(array, x, significance, shareOf) {
+  const values = [array].flat(Infinity).filter((value) => value !== null)
+  const numbers = values.length === 0 ? values : utils.parseNumberArray(values)
+  x = utils.parseNumber(x)
+  significance = utils.truncate(utils.parseNumber(significance ?? 3))
+
+  const invalid = utils.anyError(numbers, x, significance)
+  if (invalid) {
+    return invalid
+  }
+
+  if (numbers.length === 0 || significance < 1) {
+    return error.num
+  }
+
+  numbers.sort((a, b) => a - b)
+
+  const next = numbers.findIndex((number) => number >= x)
+  if (next < 0 || (next === 0 && numbers[0] !== x)) {
+    return error.na
+  }
+
+  const upper = numbers[next]
+  const lower = numbers[next - 1]
+  const rank = upper === x ? next : numbers.indexOf(lower) + (x - lower) / (upper - lower)
+
+  return roundDecimals(shareOf(rank, numbers.length), significance, Math.floor)
+}
+
+/**
+ * Returns the percentage rank of a value in a data set.
+ *
+ * Category: Compatibility
+ *
+ * @param {*} array The array or range of data with numeric values that defines relative standing.
+ * @param {*} x The value for which you want to know the rank.
+ * @param {*} [significance] Optional. The number of digits of the returned value, 3 if omitted.
+ * @returns
+ */
+export function PERCENTRANK(array, x, significance) {
+  return arguments.length < 2 ? error.na : PERCENTRANK.INC(array, x, significance)
+}
 
 /**
  * Returns the rank of a value in a data set as a percentage (0..1, exclusive) of the data set.
@@ -2179,41 +2234,8 @@ export const PERCENTRANK = {}
  * @param {*} [significance] Optional. A value that identifies the number of significant digits for the returned percentage value. If omitted, PERCENTRANK.EXC uses three digits (0.xxx).
  * @returns
  */
-PERCENTRANK.EXC = (array, x, significance) => {
-  significance = significance === undefined ? 3 : significance
-  array = utils.parseNumberArray(utils.flatten(array))
-  x = utils.parseNumber(x)
-  significance = utils.parseNumber(significance)
-
-  if (utils.anyIsError(array, x, significance)) {
-    return error.value
-  }
-
-  array = array.sort((a, b) => a - b)
-
-  const uniques = [...new Set(array)]
-  const n = array.length
-  const m = uniques.length
-  const power = Math.pow(10, significance)
-
-  let result = 0
-  let match = false
-  let i = 0
-
-  while (!match && i < m) {
-    if (x === uniques[i]) {
-      result = (array.indexOf(uniques[i]) + 1) / (n + 1)
-      match = true
-    } else if (x >= uniques[i] && (x < uniques[i + 1] || i === m - 1)) {
-      result = (array.indexOf(uniques[i]) + 1 + (x - uniques[i]) / (uniques[i + 1] - uniques[i])) / (n + 1)
-      match = true
-    }
-
-    i++
-  }
-
-  return Math.floor(result * power) / power
-}
+PERCENTRANK.EXC = (array, x, significance) =>
+  percentRank(array, x, significance, (rank, count) => (rank + 1) / (count + 1))
 
 /**
  * Returns the percentage rank of a value in a data set.
@@ -2225,41 +2247,8 @@ PERCENTRANK.EXC = (array, x, significance) => {
  * @param {*} [significance] Optional. A value that identifies the number of significant digits for the returned percentage value. If omitted, PERCENTRANK.INC uses three digits (0.xxx).
  * @returns
  */
-PERCENTRANK.INC = (array, x, significance) => {
-  significance = significance === undefined ? 3 : significance
-  array = utils.parseNumberArray(utils.flatten(array))
-  x = utils.parseNumber(x)
-  significance = utils.parseNumber(significance)
-
-  if (utils.anyIsError(array, x, significance)) {
-    return error.value
-  }
-
-  array = array.sort((a, b) => a - b)
-
-  const uniques = [...new Set(array)]
-  const n = array.length
-  const m = uniques.length
-  const power = Math.pow(10, significance)
-
-  let result = 0
-  let match = false
-  let i = 0
-
-  while (!match && i < m) {
-    if (x === uniques[i]) {
-      result = array.indexOf(uniques[i]) / (n - 1)
-      match = true
-    } else if (x >= uniques[i] && (x < uniques[i + 1] || i === m - 1)) {
-      result = (array.indexOf(uniques[i]) + (x - uniques[i]) / (uniques[i + 1] - uniques[i])) / (n - 1)
-      match = true
-    }
-
-    i++
-  }
-
-  return Math.floor(result * power) / power
-}
+PERCENTRANK.INC = (array, x, significance) =>
+  percentRank(array, x, significance, (rank, count) => (count === 1 ? 1 : rank / (count - 1)))
 
 /**
  * Returns the number of permutations for a given number of objects.
@@ -2342,7 +2331,19 @@ export function PHI(x) {
   return normalDensity(x)
 }
 
-export const POISSON = {}
+/**
+ * Returns the Poisson distribution.
+ *
+ * Category: Compatibility
+ *
+ * @param {*} x The number of events.
+ * @param {*} mean The expected number of events.
+ * @param {*} cumulative TRUE for the probability of at most x events, FALSE for that of exactly x.
+ * @returns
+ */
+export function POISSON(x, mean, cumulative) {
+  return arguments.length < 3 ? error.na : POISSON.DIST(x, mean, cumulative)
+}
 
 /**
  * Returns the Poisson distribution.
@@ -3105,7 +3106,20 @@ export function VARPA(...args) {
   return aggregate(() => variance(collectNumbers(args, { isA: true }), false))
 }
 
-export const WEIBULL = {}
+/**
+ * Returns the Weibull distribution.
+ *
+ * Category: Compatibility
+ *
+ * @param {*} x The value at which to evaluate the function.
+ * @param {*} alpha A parameter to the distribution.
+ * @param {*} beta A parameter to the distribution.
+ * @param {*} cumulative TRUE for the distribution function, FALSE for the density.
+ * @returns
+ */
+export function WEIBULL(x, alpha, beta, cumulative) {
+  return arguments.length < 4 ? error.na : WEIBULL.DIST(x, alpha, beta, cumulative)
+}
 
 /**
  * Returns the Weibull distribution.

@@ -184,6 +184,11 @@ describe('Statistical', () => {
     ).to.equal(error.na)
   })
 
+  it('CONFIDENCE', () => {
+    expect(statistical.CONFIDENCE(0.05, 2.5, 50)).to.approximately(0.692951912174839, 1e-12)
+    expect(statistical.CONFIDENCE(0.05, 2.5)).to.equal(error.na)
+  })
+
   it('CONFIDENCE.NORM', () => {
     expect(statistical.CONFIDENCE.NORM(0.05, 2.5, 50)).to.approximately(0.6929519121748391, 1e-9)
     expect(statistical.CONFIDENCE.NORM(0.05, 'invalid', 50)).to.equal(error.value)
@@ -844,6 +849,31 @@ describe('Statistical', () => {
     expect(statistical.PERCENTILE([1, 2, 3], 0.5)).to.equal(2)
   })
 
+  it('PERCENTRANK', () => {
+    const data = [[13], [12], [11], [8], [4], [3], [2], [1], [1], [1]]
+
+    expect(statistical.PERCENTRANK(data, 2)).to.equal(0.333)
+    expect(statistical.PERCENTRANK(data, 5)).to.equal(0.583)
+    expect(statistical.PERCENTRANK(data)).to.equal(error.na)
+    // recorded from Excel
+    expect(statistical.PERCENTRANK(5, 5)).to.equal(1)
+    expect(statistical.PERCENTRANK('a', 5)).to.equal(error.value)
+    expect(statistical.PERCENTRANK(true, 5)).to.equal(error.na)
+    expect(statistical.PERCENTRANK(error.na, 5)).to.equal(error.na)
+  })
+
+  it('PERCENTRANK.EXC and PERCENTRANK.INC of values outside of the data', () => {
+    for (const rank of [statistical.PERCENTRANK.EXC, statistical.PERCENTRANK.INC]) {
+      expect(rank([1, 2, 3], 0)).to.equal(error.na)
+      expect(rank([1, 2, 3], 4)).to.equal(error.na)
+      expect(rank([1, null, 3], 0)).to.equal(error.na)
+      expect(rank([], 1)).to.equal(error.num)
+      expect(rank([1, 2, 3], 2, 0)).to.equal(error.num)
+    }
+    expect(statistical.PERCENTRANK.EXC([1, 2, 3, 6, 6, 6, 7, 8, 9], 5.43)).to.equal(0.381)
+    expect(statistical.PERCENTRANK.EXC([1, 2, 3, 6, 6, 6, 7, 8, 9], 5.43, 1)).to.equal(0.3)
+  })
+
   it('PERCENTRANK.EXC', () => {
     expect(statistical.PERCENTRANK.EXC([1, 2, 3, 4], 1)).to.approximately(0.2, 1e-9)
     expect(statistical.PERCENTRANK.EXC([1, 2, 3, 4], 2)).to.approximately(0.4, 1e-9)
@@ -896,6 +926,11 @@ describe('Statistical', () => {
   it('PHI', () => {
     expect(statistical.PHI(0.75)).to.approximately(0.30113743215480443, 1e-9)
     expect(statistical.PHI('invalid')).to.equal(error.value)
+  })
+
+  it('POISSON', () => {
+    expect(statistical.POISSON(2, 5, true)).to.approximately(0.12465201948308113, 1e-12)
+    expect(statistical.POISSON(2, 5)).to.equal(error.na)
   })
 
   it('POISSON.DIST', () => {
@@ -1206,6 +1241,11 @@ describe('Statistical', () => {
     expect(statistical.VARPA(1, 2, 3, 4, false, true)).to.approximately(1.8055555555555556, 1e-9)
     expect(statistical.VARPA([1, 2, 3, 4, 'count as zero', false, true])).to.approximately(1.959183673469388, 1e-9)
     expect(statistical.VARPA()).to.equal(error.div0)
+  })
+
+  it('WEIBULL', () => {
+    expect(statistical.WEIBULL(105, 20, 100, true)).to.approximately(0.9295813900692769, 1e-12)
+    expect(statistical.WEIBULL(105, 20, 100)).to.equal(error.na)
   })
 
   it('WEIBULL.DIST', () => {

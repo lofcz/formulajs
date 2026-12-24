@@ -623,6 +623,20 @@ describe('Financial', () => {
     expect(financial.PV(0.05, 10, error.ref)).to.equal(error.ref)
   })
 
+  it('EUROCONVERT', () => {
+    expect(financial.EUROCONVERT(1.2, 'DEM', 'EUR')).to.equal(0.61)
+    expect(financial.EUROCONVERT(1, 'FRF', 'EUR', true, 3)).to.approximately(0.152449, 1e-6)
+    expect(financial.EUROCONVERT(1, 'FRF', 'EUR', false, 3)).to.equal(0.15)
+    expect(financial.EUROCONVERT(1, 'FRF', 'DEM', true, 3)).to.approximately(0.29728616, 1e-12)
+    expect(financial.EUROCONVERT(1, 'frf', 'dem', null, 3)).to.equal(0.3)
+    expect(financial.EUROCONVERT(100, 'EUR', 'ITL')).to.equal(193627)
+    expect(financial.EUROCONVERT(1, 'USD', 'EUR')).to.equal(error.value)
+    expect(financial.EUROCONVERT(1, 'FRF', 'DEM', true, 2)).to.equal(error.value)
+    expect(financial.EUROCONVERT('invalid', 'FRF', 'DEM')).to.equal(error.value)
+    expect(financial.EUROCONVERT(error.div0, 'FRF', 'DEM')).to.equal(error.div0)
+    expect(financial.EUROCONVERT(1, 'FRF')).to.equal(error.na)
+  })
+
   it('FV', () => {
     expect(financial.FV(0.06 / 12, 10, -200, -500, 1)).to.approximately(2581.4033740601185, 1e-9)
     expect(financial.FV(0.12 / 12, 12, -1000)).to.approximately(12682.503013196976, 1e-9)

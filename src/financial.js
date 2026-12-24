@@ -15,7 +15,32 @@ import {
   yieldOfPayments
 } from './utils/bond.js'
 import { yearFraction } from './utils/day-count.js'
+import { roundDecimals } from './utils/rounding.js'
 import { dateFromSerial, parseSerial, serialFromDate } from './utils/serial.js'
+
+// Units per euro and the decimals of an amount in the currency
+const EURO_RATES = new Map([
+  ['ATS', [13.7603, 2]],
+  ['BEF', [40.3399, 0]],
+  ['CYP', [0.585274, 2]],
+  ['DEM', [1.95583, 2]],
+  ['EEK', [15.6466, 2]],
+  ['ESP', [166.386, 0]],
+  ['EUR', [1, 2]],
+  ['FIM', [5.94573, 2]],
+  ['FRF', [6.55957, 2]],
+  ['GRD', [340.75, 2]],
+  ['IEP', [0.787564, 2]],
+  ['ITL', [1936.27, 0]],
+  ['LTL', [3.4528, 2]],
+  ['LUF', [40.3399, 0]],
+  ['LVL', [0.702804, 2]],
+  ['MTL', [0.4293, 2]],
+  ['NLG', [2.20371, 2]],
+  ['PTE', [200.482, 2]],
+  ['SIT', [239.64, 2]],
+  ['SKK', [30.126, 2]]
+])
 
 // Value of payments of 1 at the end of each of `nper` periods, at the end of the last one:
 // ((1 + rate) ^ nper - 1) / rate, without losing digits in the subtraction for rates close to 0
@@ -945,6 +970,50 @@ export function EFFECT(nominal_rate, npery) {
 
   // Return effective annual interest rate
   return finiteOrNum(Math.pow(1 + nominal_rate / npery, npery) - 1)
+}
+
+/**
+ * Converts an amount between the euro and a currency it replaced, or between two such currencies through the euro.
+ *
+ * Category: Financial
+ *
+ * @param {*} number The amount to convert.
+ * @param {*} source The ISO code of the currency of the amount.
+ * @param {*} target The ISO code of the currency to convert to.
+ * @param {*} [full_precision] Optional. TRUE to keep all digits; FALSE, the default, to round as the currency is.
+ * @param {*} [triangulation_precision] Optional. The digits, 3 or more, to round the value in euros to between two currencies.
+ * @returns
+ */
+export function EUROCONVERT(number, source, target, full_precision, triangulation_precision) {
+  if (arguments.length < 3) {
+    return error.na
+  }
+
+  number = utils.parseNumber(number)
+  full_precision = utils.parseBool(full_precision ?? false)
+  const digits = triangulation_precision == null ? Infinity : utils.truncate(utils.parseNumber(triangulation_precision))
+
+  const invalid = utils.anyError(number, source, target, full_precision, digits)
+  if (invalid) {
+    return invalid
+  }
+
+  const [sourceRate] = EURO_RATES.get(String(source).toUpperCase()) ?? []
+  const [targetRate, decimals] = EURO_RATES.get(String(target).toUpperCase()) ?? []
+
+  if (sourceRate === undefined || targetRate === undefined || digits < 3) {
+    return error.value
+  }
+
+  let euros = number / sourceRate
+
+  if (sourceRate !== 1 && targetRate !== 1 && digits !== Infinity) {
+    euros = roundDecimals(euros, digits, Math.round)
+  }
+
+  const converted = euros * targetRate
+
+  return full_precision ? converted : roundDecimals(converted, decimals, Math.round)
 }
 
 /**

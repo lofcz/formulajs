@@ -202,4 +202,20 @@ describe('Utils => Symbol', () => {
     expect(symbol.POW(-1, 0.5)).to.equal(error.num)
     expect(symbol.POW(-1, 'invalid')).to.equal(error.value)
   })
+
+  // the order of the operators in Microsoft's documentation of sorting: numbers, texts, logical values
+  it('compares values of different types, texts without case and numbers by 15 digits', () => {
+    expect(symbol.EQ('a', 'A')).to.equal(true)
+    expect(symbol.LT('b', 'A')).to.equal(false)
+    expect(symbol.GT('1', 2)).to.equal(true)
+    expect(symbol.GT(false, 'z')).to.equal(true)
+    expect(symbol.EQ(1, 1.0000000000000038)).to.equal(true)
+    expect(symbol.LT(1, 1.0000000000000038)).to.equal(false)
+    expect(symbol.EQ(null, 0)).to.equal(true)
+    expect(symbol.EQ('', null)).to.equal(true)
+    expect(symbol.EQ(false, null)).to.equal(true)
+    expect(symbol.LT(null, 'a')).to.equal(true)
+    expect(symbol.ADD('1', '1/2/1900')).to.equal(3)
+    expect(symbol.MULTIPLY(1e200, 1e200)).to.equal(error.num)
+  })
 })

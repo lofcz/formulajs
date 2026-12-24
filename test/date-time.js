@@ -320,4 +320,11 @@ describe('Date & Time', () => {
     expect(dateTime.YEARFRAC('a', '1/2/1900')).to.equal(error.value)
     expect(dateTime.YEARFRAC('1/1/1900', 'a')).to.equal(error.value)
   })
+
+  // Excel converts all arguments before it looks at their range, as recorded for SEQUENCE(0,1,#N/A)
+  it('DATE reads its arguments before the year is checked', () => {
+    expect(dateTime.DATE(-1, 'x', 1)).to.equal(error.value)
+    expect(dateTime.DATE(10000, 1, error.na)).to.equal(error.na)
+    expect(dateTime.DATE(-1, 1, 1)).to.equal(error.num)
+  })
 })

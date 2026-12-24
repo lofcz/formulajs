@@ -5,28 +5,7 @@
  * so the work is bounded by pattern length x text length.
  */
 
-// A RegExp's case folding by code unit: characters whose upper case has a
-// different length, and non-ASCII characters that would fold into ASCII
-// (long s, dotless i), stay as they are.
-function foldUnit(ch) {
-  const upper = ch.toUpperCase()
-  if (upper.length !== 1 || (ch > '\x7f' && upper <= '\x7f')) {
-    return ch
-  }
-  return upper
-}
-
-/** Fold case, keeping the length and so every index of the text. */
-export function foldCase(text) {
-  if (/^[\x00-\x7f]*$/.test(text)) {
-    return text.toUpperCase()
-  }
-  let out = ''
-  for (let i = 0; i < text.length; i++) {
-    out += foldUnit(text[i])
-  }
-  return out
-}
+import { foldCase } from './letter-case.js'
 
 /** The literal between two asterisks, with the positions of its `?`. */
 function createPiece(chars, any) {

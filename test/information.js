@@ -95,7 +95,7 @@ describe('Information', () => {
 
   it('N', () => {
     expect(information.N(1)).to.equal(1)
-    expect(information.N(new Date(0))).to.equal(new Date(0).getTime())
+    expect(information.N(new Date(2008, 0, 1))).to.equal(39448) // a date is its serial number, as documented
     expect(information.N(true)).to.equal(1)
     expect(information.N(false)).to.equal(0)
     expect(information.N(error.na)).to.equal(error.na)
@@ -112,5 +112,21 @@ describe('Information', () => {
     expect(information.TYPE(true)).to.equal(4)
     expect(information.TYPE(error.na)).to.equal(16)
     expect(information.TYPE([1])).to.equal(64)
+  })
+
+  // Microsoft's documentation: ISERROR refers to any error value, ISERR to any but #N/A; TYPE of an empty cell is recorded
+  it('the errors of dynamic arrays, dates and empty cells', () => {
+    for (const value of [error.calc, error.spill, error.data]) {
+      expect(information.ISERROR(value)).to.equal(true)
+      expect(information.ISERR(value)).to.equal(true)
+      expect(information.TYPE(value)).to.equal(16)
+      expect(information.N(value)).to.equal(value)
+    }
+
+    expect(information.TYPE(null)).to.equal(1)
+    expect(information.TYPE(new Date(2020, 0, 1))).to.equal(1)
+    expect(information.ISNUMBER(new Date(2020, 0, 1))).to.equal(true)
+    expect(information.N(new Date(2020, 0, 1))).to.equal(43831)
+    expect(information.N([[7, 8]])).to.equal(7)
   })
 })

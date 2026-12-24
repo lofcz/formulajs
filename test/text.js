@@ -466,6 +466,15 @@ describe('Text', () => {
     ])
   })
 
+  // like Windows: character by character, without a change of the length
+  it('UPPER, LOWER and PROPER keep the length of the text', () => {
+    expect(text.UPPER('straße ŉ ﬁ')).to.equal('STRAßE ŉ ﬁ')
+    expect(text.UPPER('žluťoučký 𐐨')).to.equal('ŽLUŤOUČKÝ 𐐀')
+    expect(text.LOWER('ΟΔΥΣΣΕΥΣ')).to.equal('οδυσσευσ')
+    expect(text.LOWER('İZMİR')).to.equal('izmir')
+    expect(text.PROPER('ßa ÉCOLE')).to.equal('ßa École')
+  })
+
   it('TRIM', () => {
     expect(text.TRIM(undefined)).to.equal('')
     expect(text.TRIM(error.na)).to.equal(error.na)
@@ -1234,7 +1243,6 @@ describe('Text', () => {
     expect(text.ASC('ガパア')).to.equal('ｶﾞﾊﾟｱ')
     expect(text.DBCS('ABC 1')).to.equal('ＡＢＣ　１')
     expect(text.DBCS('ｶﾞﾊﾟｱﾞ')).to.equal('ガパア゛')
-    expect(text.JIS).to.equal(text.DBCS)
     expect(text.PHONETIC('東京')).to.equal('東京')
   })
 

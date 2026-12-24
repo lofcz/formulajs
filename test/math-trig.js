@@ -1393,6 +1393,14 @@ describe('Math & Trig', () => {
     expect(mathTrig.TRUNC(9e307, 2)).to.equal(9e307)
   })
 
+  // recorded in Excel for an empty cell; an argument written empty reads as 0, too, where it is required
+  it('CEILING and FLOOR with an empty significance', () => {
+    for (const empty of [null, undefined]) {
+      expect(mathTrig.CEILING(2.5, empty)).to.equal(0)
+      expect(mathTrig.FLOOR(2.5, empty)).to.equal(error.div0)
+    }
+  })
+
   // recorded in Excel
   it('MOD with remainders below the smallest normal number', () => {
     expect(mathTrig.MOD(1.335044315104321e-307, 4.450147717014403e-308)).to.equal(error.num)

@@ -1,3 +1,4 @@
+import { compareNumbers, compareTexts } from './compare.js'
 import { parseValueText, serialFromLocalDate } from './convert.js'
 import { createWildcardMatcher } from './wildcard.js'
 
@@ -6,10 +7,6 @@ import { createWildcardMatcher } from './wildcard.js'
 const ERRORS = /^#(NULL!|DIV\/0!|VALUE!|REF!|NAME\?|NUM!|N\/A|CALC!|SPILL!|GETTING_DATA)$/i
 
 const isBlank = (value) => value === null || value === undefined
-
-function toPrecision15(number) {
-  return number === 0 || !Number.isFinite(number) ? number : Number(number.toPrecision(15))
-}
 
 function cellNumber(v) {
   if (typeof v === 'number') {
@@ -21,29 +18,9 @@ function cellNumber(v) {
   return typeof v === 'string' ? parseValueText(v) : undefined
 }
 
-/** Order of two numbers by their first 15 significant digits. */
-function compareNumbers(a, b) {
-  if (a === b || toPrecision15(a) === toPrecision15(b)) {
-    return 0
-  }
-  return a < b ? -1 : 1
-}
-
-function compare(a, b, op) {
-  switch (op) {
-    case '<':
-      return a < b
-    case '>':
-      return a > b
-    case '<=':
-      return a <= b
-    case '>=':
-      return a >= b
-    case '<>':
-      return a !== b
-    default:
-      return a === b
-  }
+/** Whether an order, below, at or above 0, satisfies an operator. */
+function satisfies(order, op) {
+  return (order < 0 && op[0] === '<') || (order > 0 && op.includes('>')) || (order === 0 && op.endsWith('='))
 }
 
 function equalsNumber(cell, number) {
@@ -109,7 +86,7 @@ export function makeCriteria(criteria) {
     if (op === '<>') {
       return (v) => !equalsNumber(v, num)
     }
-    return (v) => (typeof v === 'number' || v instanceof Date) && compare(compareNumbers(cellNumber(v), num), 0, op)
+    return (v) => (typeof v === 'number' || v instanceof Date) && satisfies(compareNumbers(cellNumber(v), num), op)
   }
   const upper = rhs.toUpperCase()
   if (upper === 'TRUE' || upper === 'FALSE') {
@@ -120,7 +97,7 @@ export function makeCriteria(criteria) {
     if (op === '<>') {
       return (v) => v !== b
     }
-    return (v) => typeof v === 'boolean' && compare(+v, +b, op)
+    return (v) => typeof v === 'boolean' && satisfies(v - b, op)
   }
   if (op === '=' || op === '<>') {
     // Without a wildcard a tilde stands for itself.
@@ -128,8 +105,7 @@ export function makeCriteria(criteria) {
     const eq = (v) => typeof v === 'string' && matcher.test(v)
     return op === '=' ? eq : (v) => !eq(v)
   }
-  const lower = rhs.toLowerCase()
-  return (v) => typeof v === 'string' && compare(v.toLowerCase(), lower, op)
+  return (v) => typeof v === 'string' && satisfies(compareTexts(v, rhs), op)
 }
 
 /** Build a predicate for a cell of the criteria of a database, or null for an empty one. */

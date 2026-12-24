@@ -321,7 +321,7 @@ BETA.DIST = function (x, alpha, beta, cumulative, a, b) {
   x = utils.parseNumber(x)
   alpha = utils.parseNumber(alpha)
   beta = utils.parseNumber(beta)
-  cumulative = utils.parseBool(cumulative ?? false)
+  cumulative = utils.parseBool(cumulative)
   a = a === undefined ? 0 : utils.parseNumber(a)
   b = b === undefined ? 1 : utils.parseNumber(b)
 
@@ -401,7 +401,7 @@ BINOM.DIST = function (number_s, trials, probability_s, cumulative) {
   number_s = utils.truncate(utils.parseNumber(number_s))
   trials = utils.truncate(utils.parseNumber(trials))
   probability_s = utils.parseNumber(probability_s)
-  cumulative = utils.parseBool(cumulative ?? false)
+  cumulative = utils.parseBool(cumulative)
 
   const invalid = utils.anyError(number_s, trials, probability_s, cumulative)
   if (invalid) {
@@ -530,7 +530,7 @@ CHISQ.DIST = function (x, deg_freedom, cumulative) {
 
   x = utils.parseNumber(x)
   deg_freedom = utils.truncate(utils.parseNumber(deg_freedom))
-  cumulative = utils.parseBool(cumulative ?? false)
+  cumulative = utils.parseBool(cumulative)
 
   const invalid = utils.anyError(x, deg_freedom, cumulative)
   if (invalid) {
@@ -818,7 +818,7 @@ export function COUNTA(...args) {
  * @returns
  */
 export function COUNTBLANK(...args) {
-  return args.flat(Infinity).filter((value) => !utils.isDefined(value) || value === '').length
+  return args.flat(Infinity).filter((value) => (value ?? '') === '').length
 }
 
 /**
@@ -903,7 +903,7 @@ EXPON.DIST = function (x, lambda, cumulative) {
 
   x = utils.parseNumber(x)
   lambda = utils.parseNumber(lambda)
-  cumulative = utils.parseBool(cumulative ?? false)
+  cumulative = utils.parseBool(cumulative)
 
   const invalid = utils.anyError(x, lambda, cumulative)
   if (invalid) {
@@ -938,7 +938,7 @@ F.DIST = function (x, deg_freedom1, deg_freedom2, cumulative) {
   x = utils.parseNumber(x)
   deg_freedom1 = utils.truncate(utils.parseNumber(deg_freedom1))
   deg_freedom2 = utils.truncate(utils.parseNumber(deg_freedom2))
-  cumulative = utils.parseBool(cumulative ?? false)
+  cumulative = utils.parseBool(cumulative)
 
   const invalid = utils.anyError(x, deg_freedom1, deg_freedom2, cumulative)
   if (invalid) {
@@ -1376,7 +1376,7 @@ GAMMA.DIST = function (x, alpha, beta, cumulative) {
   x = utils.parseNumber(x)
   alpha = utils.parseNumber(alpha)
   beta = utils.parseNumber(beta)
-  cumulative = utils.parseBool(cumulative ?? false)
+  cumulative = utils.parseBool(cumulative)
 
   const invalid = utils.anyError(x, alpha, beta, cumulative)
   if (invalid) {
@@ -1469,7 +1469,16 @@ GAMMALN.PRECISE = function (x) {
  * @returns
  */
 export function GAUSS(z) {
-  return arguments.length < 1 ? error.na : aggregate(() => erf(numberOf(z) / Math.SQRT2) / 2)
+  if (arguments.length < 1) {
+    return error.na
+  }
+
+  return aggregate(() => {
+    z = numberOf(z)
+
+    // Excel takes the difference, GAUSS(1E-9) is 3.98942212598E-10, and the exact value where nothing is left of it
+    return normalCdf(z) - 0.5 || erf(z / Math.SQRT2) / 2
+  })
 }
 
 /**
@@ -1575,7 +1584,7 @@ HYPGEOM.DIST = function (sample_s, number_sample, population_s, number_pop, cumu
   number_sample = utils.truncate(utils.parseNumber(number_sample))
   population_s = utils.truncate(utils.parseNumber(population_s))
   number_pop = utils.truncate(utils.parseNumber(number_pop))
-  cumulative = utils.parseBool(cumulative ?? false)
+  cumulative = utils.parseBool(cumulative)
 
   const invalid = utils.anyError(sample_s, number_sample, population_s, number_pop, cumulative)
   if (invalid) {
@@ -1726,7 +1735,7 @@ LOGNORM.DIST = function (x, mean, standard_dev, cumulative) {
   x = utils.parseNumber(x)
   mean = utils.parseNumber(mean)
   standard_dev = utils.parseNumber(standard_dev)
-  cumulative = utils.parseBool(cumulative ?? false)
+  cumulative = utils.parseBool(cumulative)
 
   const invalid = utils.anyError(x, mean, standard_dev, cumulative)
   if (invalid) {
@@ -1901,7 +1910,7 @@ NEGBINOM.DIST = function (number_f, number_s, probability_s, cumulative) {
   number_f = utils.truncate(utils.parseNumber(number_f))
   number_s = utils.truncate(utils.parseNumber(number_s))
   probability_s = utils.parseNumber(probability_s)
-  cumulative = utils.parseBool(cumulative ?? false)
+  cumulative = utils.parseBool(cumulative)
 
   const invalid = utils.anyError(number_f, number_s, probability_s, cumulative)
   if (invalid) {
@@ -1941,7 +1950,7 @@ NORM.DIST = function (x, mean, standard_dev, cumulative) {
   x = utils.parseNumber(x)
   mean = utils.parseNumber(mean)
   standard_dev = utils.parseNumber(standard_dev)
-  cumulative = utils.parseBool(cumulative ?? false)
+  cumulative = utils.parseBool(cumulative)
 
   const invalid = utils.anyError(x, mean, standard_dev, cumulative)
   if (invalid) {
@@ -2005,7 +2014,7 @@ NORM.S.DIST = function (z, cumulative) {
   }
 
   z = utils.parseNumber(z)
-  cumulative = utils.parseBool(cumulative ?? false)
+  cumulative = utils.parseBool(cumulative)
 
   const invalid = utils.anyError(z, cumulative)
   if (invalid) {
@@ -2091,11 +2100,11 @@ PERCENTILE.INC = function (array, k) {
 // Rank of x among the numbers, counted from 0 and interpolated between two of them, as the share `shareOf` makes of it
 function percentRank(array, x, significance, shareOf) {
   const values = [array].flat(Infinity).filter((value) => value !== null)
-  const numbers = values.length === 0 ? values : utils.parseNumberArray(values)
+  const numbers = values.map(utils.parseNumber)
   x = utils.parseNumber(x)
   significance = utils.truncate(utils.parseNumber(significance ?? 3))
 
-  const invalid = utils.anyError(numbers, x, significance)
+  const invalid = numbers.find((number) => number instanceof Error) || utils.anyError(x, significance)
   if (invalid) {
     return invalid
   }
@@ -2270,7 +2279,7 @@ POISSON.DIST = function (x, mean, cumulative) {
 
   x = utils.truncate(utils.parseNumber(x))
   mean = utils.parseNumber(mean)
-  cumulative = utils.parseBool(cumulative ?? false)
+  cumulative = utils.parseBool(cumulative)
 
   const invalid = utils.anyError(x, mean, cumulative)
   if (invalid) {
@@ -2628,7 +2637,7 @@ T.DIST = function (x, deg_freedom, cumulative) {
 
   x = utils.parseNumber(x)
   deg_freedom = utils.truncate(utils.parseNumber(deg_freedom))
-  cumulative = utils.parseBool(cumulative ?? false)
+  cumulative = utils.parseBool(cumulative)
 
   const invalid = utils.anyError(x, deg_freedom, cumulative)
   if (invalid) {
@@ -2979,7 +2988,7 @@ WEIBULL.DIST = function (x, alpha, beta, cumulative) {
   x = utils.parseNumber(x)
   alpha = utils.parseNumber(alpha)
   beta = utils.parseNumber(beta)
-  cumulative = utils.parseBool(cumulative ?? false)
+  cumulative = utils.parseBool(cumulative)
 
   const invalid = utils.anyError(x, alpha, beta, cumulative)
   if (invalid) {

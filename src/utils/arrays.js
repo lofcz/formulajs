@@ -3,8 +3,8 @@ import { catchError, parseBool } from './common.js'
 import { toNumber } from './convert.js'
 
 // Arrays and scalar arguments of the lookup and dynamic array functions. Arrays are rows of cells, a flat array is a
-// single row. An argument that is undefined was left out and gets its default; null is an empty cell, which reads as 0. The functions throw the error objects of
-// a formula; catchError at the exported functions returns them.
+// single row. An argument that is undefined was left out and gets its default; null is an empty cell, which reads as 0.
+// The functions throw the error objects of a formula; catchError at the exported functions returns them.
 
 // Excel lets an array have as many columns as rows, more than a sheet has
 const MAX_LENGTH = 1048576
@@ -129,7 +129,7 @@ export function bool(v, def) {
     return def
   }
   // Unlike elsewhere a number in a text is no logical value here
-  const logical = parseBool(scalarArg(v) ?? false)
+  const logical = parseBool(scalarArg(v))
   if (logical instanceof Error) {
     throw logical
   }

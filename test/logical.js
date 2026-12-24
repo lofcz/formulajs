@@ -5,13 +5,13 @@ import * as logical from '../src/logical.js'
 
 describe('Logical', () => {
   it('AND', () => {
-    expect(logical.AND(undefined, undefined)).to.equal(error.value)
-    expect(logical.AND('', undefined)).to.equal(error.value)
-    expect(logical.AND('text', undefined)).to.equal(error.value)
-    expect(logical.AND(undefined, true)).to.equal(true)
-    expect(logical.AND(true, undefined)).to.equal(true)
-    expect(logical.AND(undefined, false)).to.equal(false)
-    expect(logical.AND(false, undefined)).to.equal(false)
+    expect(logical.AND(null, null)).to.equal(error.value)
+    expect(logical.AND('', null)).to.equal(error.value)
+    expect(logical.AND('text', null)).to.equal(error.value)
+    expect(logical.AND(null, true)).to.equal(true)
+    expect(logical.AND(true, null)).to.equal(true)
+    expect(logical.AND(null, false)).to.equal(false)
+    expect(logical.AND(false, null)).to.equal(false)
     expect(logical.AND(error.na, true)).to.equal(error.na)
     expect(logical.AND(true, true)).to.equal(true)
     expect(logical.AND(true, false)).to.equal(false)
@@ -63,13 +63,13 @@ describe('Logical', () => {
   })
 
   it('OR', () => {
-    expect(logical.OR(undefined, undefined)).to.equal(error.value)
-    expect(logical.OR('', undefined)).to.equal(error.value)
-    expect(logical.OR('text', undefined)).to.equal(error.value)
-    expect(logical.OR(undefined, false)).to.equal(false)
-    expect(logical.OR(false, undefined)).to.equal(false)
-    expect(logical.OR(undefined, true)).to.equal(true)
-    expect(logical.OR(true, undefined)).to.equal(true)
+    expect(logical.OR(null, null)).to.equal(error.value)
+    expect(logical.OR('', null)).to.equal(error.value)
+    expect(logical.OR('text', null)).to.equal(error.value)
+    expect(logical.OR(null, false)).to.equal(false)
+    expect(logical.OR(false, null)).to.equal(false)
+    expect(logical.OR(null, true)).to.equal(true)
+    expect(logical.OR(true, null)).to.equal(true)
     expect(logical.OR(error.na, false)).to.equal(error.na)
     expect(logical.OR(true)).to.equal(true)
     expect(logical.OR(false)).to.equal(false)
@@ -83,13 +83,13 @@ describe('Logical', () => {
   })
 
   it('XOR', () => {
-    expect(logical.XOR(undefined, undefined)).to.equal(error.value)
-    expect(logical.XOR('', undefined)).to.equal(error.value)
-    expect(logical.XOR('text', undefined)).to.equal(error.value)
-    expect(logical.XOR(undefined, false)).to.equal(false)
-    expect(logical.XOR(false, undefined)).to.equal(false)
-    expect(logical.XOR(undefined, true)).to.equal(true)
-    expect(logical.XOR(true, undefined)).to.equal(true)
+    expect(logical.XOR(null, null)).to.equal(error.value)
+    expect(logical.XOR('', null)).to.equal(error.value)
+    expect(logical.XOR('text', null)).to.equal(error.value)
+    expect(logical.XOR(null, false)).to.equal(false)
+    expect(logical.XOR(false, null)).to.equal(false)
+    expect(logical.XOR(null, true)).to.equal(true)
+    expect(logical.XOR(true, null)).to.equal(true)
     expect(logical.XOR(error.na, false)).to.equal(error.na)
     expect(logical.XOR(true)).to.equal(true)
     expect(logical.XOR(false)).to.equal(false)
@@ -110,5 +110,44 @@ describe('Logical', () => {
     expect(logical.SWITCH(8, 9, 'Nine', 7, 'Seven', 'Eight')).to.equal('Eight')
     expect(logical.SWITCH(10, 9, 'Nine', 7, 'Seven', 8, 'Eight')).to.equal(error.na)
     expect(logical.SWITCH(7, 9, 'Nine')).to.equal(error.na)
+  })
+
+  // recorded in Excel
+  it('conditions given as a text or written empty', () => {
+    expect(logical.XOR('TRUE')).to.equal(true)
+    expect(logical.XOR('FALSE', true)).to.equal(true)
+    expect(logical.XOR('1')).to.equal(error.value)
+    expect(logical.XOR([['TRUE']])).to.equal(error.value)
+    expect(logical.XOR([[1, 'a', true]])).to.equal(false)
+    expect(logical.OR(false, '5')).to.equal(false)
+    expect(logical.OR(error.na, error.div0)).to.equal(error.na)
+    // AND(TRUE,) has an argument that is FALSE, an empty cell is left out
+    expect(logical.AND(true, undefined)).to.equal(false)
+    expect(logical.AND(true, null)).to.equal(true)
+    expect(logical.NOT('5')).to.equal(error.value)
+    expect(logical.NOT(null)).to.equal(true)
+    expect(logical.IF('x', 1, 2)).to.equal(error.value)
+    expect(logical.IF('false', 1, 2)).to.equal(2)
+    expect(logical.IFS('x', 1, true, 2)).to.equal(error.value)
+    expect(logical.IFS(error.na, 1, true, 2)).to.equal(error.na)
+  })
+
+  // recorded in Excel
+  it('a value that is written empty is 0', () => {
+    expect(logical.IFS(true, undefined)).to.equal(0)
+    expect(logical.SWITCH(1, 1, undefined)).to.equal(0)
+    expect(logical.SWITCH(2, 1, 5, undefined)).to.equal(0)
+    expect(logical.IFERROR(error.div0, undefined)).to.equal(0)
+    expect(logical.IFNA(undefined, 'na')).to.equal(0)
+  })
+
+  // recorded in Excel
+  it('SWITCH compares like the operator =', () => {
+    expect(logical.SWITCH(1, 1.0000000000000038, 'eq', 'ne')).to.equal('eq')
+    expect(logical.SWITCH('A', 'a', 1, 2)).to.equal(1)
+    expect(logical.SWITCH(1, '1', 1, 2)).to.equal(2)
+    expect(logical.SWITCH(1, error.div0, 2, 1, 3)).to.equal(error.div0)
+    expect(logical.SWITCH(1, 1, 3, error.div0, 2)).to.equal(3)
+    expect(logical.SWITCH(error.na, 1, 3, 4)).to.equal(error.na)
   })
 })

@@ -1,84 +1,29 @@
 import * as error from './error.js'
-import { isBlank, to2D } from './arrays.js'
+import { to2D } from './arrays.js'
+import { EMPTY, compareExactly, typeRank } from './compare.js'
 import { toText } from './convert.js'
 import { compilePattern } from './regex.js'
 import { createWildcardMatcher } from './wildcard.js'
 
-// Order of values in Excel and the searches of the lookup functions
-
-const collator = typeof Intl !== 'undefined' && Intl.Collator ? new Intl.Collator('en', { numeric: false }) : null
-
-/**
- * Type rank used by Excel for ordering: numbers < text < logicals < errors,
- * blanks last.
- */
-function typeRank(v) {
-  if (isBlank(v)) {
-    return 4
-  }
-  if (v instanceof Error) {
-    return 3
-  }
-  if (typeof v === 'number') {
-    return 0
-  }
-  if (typeof v === 'string') {
-    return 1
-  }
-  if (typeof v === 'boolean') {
-    return 2
-  }
-  if (v instanceof Date) {
-    return 0
-  }
-  return 1
-}
-
-function compareText(a, b) {
-  const la = a.toLowerCase()
-  const lb = b.toLowerCase()
-  if (la === lb) {
-    return 0
-  }
-  if (collator) {
-    const c = collator.compare(la, lb)
-    if (c !== 0) {
-      return c < 0 ? -1 : 1
-    }
-  }
-  return la < lb ? -1 : 1
-}
-
-/** Compare two values of the same rank (0..2). */
-function compareSame(a, b) {
-  if (typeof a === 'string') {
-    return compareText(a, String(b))
-  }
-  const x = Number(a)
-  const y = Number(b)
-  if (x === y) {
-    return 0
-  }
-  return x < y ? -1 : 1
-}
+// The order of SORT and the searches of the lookup functions
 
 /** Excel sort order: numbers, text, logicals, errors; blanks always last. */
 export function sortCompare(a, b, order) {
   const ra = typeRank(a)
   const rb = typeRank(b)
-  if (ra === 4 || rb === 4) {
+  if (ra === EMPTY || rb === EMPTY) {
     if (ra === rb) {
       return 0
     }
-    return ra === 4 ? 1 : -1
+    return ra === EMPTY ? 1 : -1
   }
   if (ra !== rb) {
     return (ra - rb) * order
   }
-  if (ra === 3) {
+  if (a instanceof Error) {
     return 0
   }
-  return compareSame(a, b) * order
+  return compareExactly(a, b) * order
 }
 
 /** Predicate testing a cell for an exact (optionally wildcard) match. */
@@ -88,13 +33,13 @@ function exactMatcher(value, wildcard) {
     return (cell) => typeof cell === 'string' && matcher.test(cell)
   }
   const rank = typeRank(value)
-  return (cell) => typeRank(cell) === rank && compareSame(cell, value) === 0
+  return (cell) => typeRank(cell) === rank && compareExactly(cell, value) === 0
 }
 
 // Up to this many lookups scan the vector; more share the tables below.
 const MAX_SCANS = 8
 
-/** Key under which values that compare equal (compareSame) coincide. */
+/** Key under which values that compare equal (compareExactly) coincide. */
 function equalityKey(value) {
   return typeof value === 'string' ? value.toLowerCase() : Number(value)
 }
@@ -146,7 +91,7 @@ export class LookupVector {
     let best = -1
     while (lo <= hi) {
       const mid = (lo + hi) >> 1
-      const c = compareSame(vec[idx[mid]], value)
+      const c = compareExactly(vec[idx[mid]], value)
       if (type > 0 ? c <= 0 : c >= 0) {
         best = mid
         lo = mid + 1
@@ -205,10 +150,10 @@ export class LookupVector {
     if (!this.shared) {
       let best = -1
       type.indices.forEach((i) => {
-        if (compareSame(vec[i], value) !== direction) {
+        if (compareExactly(vec[i], value) !== direction) {
           return
         }
-        const c = best < 0 ? direction : compareSame(vec[i], vec[best])
+        const c = best < 0 ? direction : compareExactly(vec[i], vec[best])
         if (best < 0 || c === -direction || (reverse && c === 0)) {
           best = i
         }
@@ -216,7 +161,7 @@ export class LookupVector {
       return best
     }
     if (!type.sorted) {
-      type.sorted = type.indices.slice().sort((i, j) => compareSame(vec[i], vec[j]) || i - j)
+      type.sorted = type.indices.slice().sort((i, j) => compareExactly(vec[i], vec[j]) || i - j)
     }
     const { sorted } = type
     // First sorted entry above (or at) a value.
@@ -225,7 +170,7 @@ export class LookupVector {
       let hi = sorted.length
       while (lo < hi) {
         const mid = (lo + hi) >> 1
-        const c = compareSame(vec[sorted[mid]], target)
+        const c = compareExactly(vec[sorted[mid]], target)
         if (above ? c <= 0 : c < 0) {
           lo = mid + 1
         } else {
@@ -274,14 +219,14 @@ export class LookupVector {
       // ascends.
       while (lo <= hi) {
         const mid = (lo + hi) >> 1
-        const c = compareSame(vec[idx[mid]], value)
+        const c = compareExactly(vec[idx[mid]], value)
         if (desc ? c > 0 : c < 0) {
           lo = mid + 1
         } else {
           hi = mid - 1
         }
       }
-      if (lo < idx.length && compareSame(vec[idx[lo]], value) === 0) {
+      if (lo < idx.length && compareExactly(vec[idx[lo]], value) === 0) {
         return idx[lo]
       }
       if (matchMode === 0) {

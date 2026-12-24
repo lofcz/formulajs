@@ -1,5 +1,5 @@
 import * as error from './utils/error.js'
-import { toStrictNumber } from './utils/convert.js'
+import { serialFromLocalDate, toStrictNumber } from './utils/convert.js'
 
 export const ERROR = {}
 
@@ -57,10 +57,7 @@ export function ISBLANK(value) {
  * @returns
  */
 export function ISERR(value) {
-  return (
-    [error.value, error.ref, error.div0, error.num, error.name, error.nil].indexOf(value) >= 0 ||
-    (typeof value === 'number' && (isNaN(value) || !isFinite(value)))
-  )
+  return ISERROR(value) && value !== error.na
 }
 
 /**
@@ -72,7 +69,7 @@ export function ISERR(value) {
  * @returns
  */
 export function ISERROR(value) {
-  return ISERR(value) || value === error.na
+  return value instanceof Error || (typeof value === 'number' && !Number.isFinite(value))
 }
 
 /**
@@ -132,7 +129,7 @@ export function ISNONTEXT(value) {
  * @returns
  */
 export function ISNUMBER(value) {
-  return typeof value === 'number' && !isNaN(value) && isFinite(value)
+  return value instanceof Date || (typeof value === 'number' && Number.isFinite(value))
 }
 
 /**
@@ -168,12 +165,17 @@ export function ISTEXT(value) {
  * @returns
  */
 export function N(value) {
-  if (ISNUMBER(value)) {
-    return value
+  // of a range only the first cell counts
+  if (Array.isArray(value)) {
+    return N(value.flat(Infinity)[0])
   }
 
   if (value instanceof Date) {
-    return value.getTime()
+    return serialFromLocalDate(value)
+  }
+
+  if (ISNUMBER(value)) {
+    return value
   }
 
   if (value === true) {
@@ -211,7 +213,8 @@ export function NA() {
  * @returns
  */
 export function TYPE(value) {
-  if (ISNUMBER(value)) {
+  // an empty cell is a number, too
+  if (ISNUMBER(value) || value === null || value === undefined) {
     return 1
   }
 

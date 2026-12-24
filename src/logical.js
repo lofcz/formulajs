@@ -1,6 +1,39 @@
 import * as error from './utils/error.js'
-import * as information from './information.js'
-import * as utils from './utils/common.js'
+import { parseBool } from './utils/common.js'
+import { compareValues } from './utils/compare.js'
+
+/**
+ * Conditions of AND, OR and XOR. An argument written empty is FALSE and the texts "TRUE" and "FALSE" count, but only when
+ * given directly; other texts and empty cells are left out. Returns an error where there is one or no condition at all.
+ */
+function conditionsOf(args) {
+  const conditions = []
+
+  for (const arg of args) {
+    for (const value of Array.isArray(arg) ? arg.flat(Infinity) : [arg]) {
+      if (value instanceof Error) {
+        return value
+      }
+
+      if (value === null || (Array.isArray(arg) && (value === undefined || typeof value === 'string'))) {
+        continue
+      }
+
+      const condition = parseBool(value)
+
+      if (!(condition instanceof Error)) {
+        conditions.push(condition)
+      }
+    }
+  }
+
+  return conditions.length === 0 ? error.value : conditions
+}
+
+/** The value a branch gives: one that is empty or missing is 0. */
+function branchValue(value) {
+  return value ?? 0
+}
 
 /**
  * Returns TRUE if all of its arguments are TRUE.
@@ -9,29 +42,10 @@ import * as utils from './utils/common.js'
  *
  * @returns
  */
-export function AND() {
-  const args = utils.flatten(arguments)
-  let result = error.value
+export function AND(...args) {
+  const conditions = conditionsOf(args)
 
-  for (let i = 0; i < args.length; i++) {
-    if (args[i] instanceof Error) {
-      return args[i]
-    }
-
-    if (args[i] === undefined || args[i] === null || typeof args[i] === 'string') {
-      continue
-    }
-
-    if (result === error.value) {
-      result = true
-    }
-
-    if (!args[i]) {
-      result = false
-    }
-  }
-
-  return result
+  return conditions instanceof Error ? conditions : conditions.every(Boolean)
 }
 
 /**
@@ -56,24 +70,19 @@ export function FALSE() {
  *
  * @returns
  */
-export function IF(logical_test, value_if_true, value_if_false) {
-  if (logical_test instanceof Error) {
-    return logical_test
+export function IF(logical_test, value_if_true = 0, value_if_false = 0) {
+  const condition = parseBool(logical_test)
+
+  if (condition instanceof Error) {
+    return condition
   }
 
-  value_if_true = arguments.length >= 2 ? value_if_true : true
-
-  if (value_if_true === undefined || value_if_true === null) {
-    value_if_true = 0
+  // a branch that is left out gives the condition, one that is written empty 0
+  if (arguments.length < (condition ? 2 : 3)) {
+    return condition
   }
 
-  value_if_false = arguments.length === 3 ? value_if_false : false
-
-  if (value_if_false === undefined || value_if_false === null) {
-    value_if_false = 0
-  }
-
-  return logical_test ? value_if_true : value_if_false
+  return branchValue(condition ? value_if_true : value_if_false)
 }
 
 /**
@@ -83,10 +92,16 @@ export function IF(logical_test, value_if_true, value_if_false) {
  *
  * @returns
  */
-export function IFS() {
-  for (let i = 0; i < arguments.length / 2; i++) {
-    if (arguments[i * 2]) {
-      return arguments[i * 2 + 1]
+export function IFS(...args) {
+  for (let i = 0; i + 1 < args.length; i += 2) {
+    const condition = parseBool(args[i])
+
+    if (condition instanceof Error) {
+      return condition
+    }
+
+    if (condition) {
+      return branchValue(args[i + 1])
     }
   }
 
@@ -103,11 +118,7 @@ export function IFS() {
  * @returns
  */
 export function IFERROR(value, value_if_error) {
-  if (information.ISERROR(value)) {
-    return value_if_error
-  }
-
-  return value
+  return branchValue(value instanceof Error ? value_if_error : value)
 }
 
 /**
@@ -118,7 +129,7 @@ export function IFERROR(value, value_if_error) {
  * @returns
  */
 export function IFNA(value, value_if_na) {
-  return value === error.na ? value_if_na : value
+  return branchValue(value === error.na ? value_if_na : value)
 }
 
 /**
@@ -129,15 +140,9 @@ export function IFNA(value, value_if_na) {
  * @returns
  */
 export function NOT(logical) {
-  if (typeof logical === 'string') {
-    return error.value
-  }
+  const condition = parseBool(logical)
 
-  if (logical instanceof Error) {
-    return logical
-  }
-
-  return !logical
+  return condition instanceof Error ? condition : !condition
 }
 
 /**
@@ -147,29 +152,10 @@ export function NOT(logical) {
  *
  * @returns
  */
-export function OR() {
-  const args = utils.flatten(arguments)
-  let result = error.value
+export function OR(...args) {
+  const conditions = conditionsOf(args)
 
-  for (let i = 0; i < args.length; i++) {
-    if (args[i] instanceof Error) {
-      return args[i]
-    }
-
-    if (args[i] === undefined || args[i] === null || typeof args[i] === 'string') {
-      continue
-    }
-
-    if (result === error.value) {
-      result = false
-    }
-
-    if (args[i]) {
-      result = true
-    }
-  }
-
-  return result
+  return conditions instanceof Error ? conditions : conditions.some(Boolean)
 }
 
 /**
@@ -191,33 +177,10 @@ export function TRUE() {
  * @param {*} args logical1, logical2,… Logical 1 is required, subsequent logical values are optional. 1 to 254 conditions you want to test that can be either TRUE or FALSE, and can be logical values, arrays, or references.
  * @returns
  */
-export function XOR() {
-  const args = utils.flatten(arguments)
-  let result = error.value
+export function XOR(...args) {
+  const conditions = conditionsOf(args)
 
-  for (let i = 0; i < args.length; i++) {
-    if (args[i] instanceof Error) {
-      return args[i]
-    }
-
-    if (args[i] === undefined || args[i] === null || typeof args[i] === 'string') {
-      continue
-    }
-
-    if (result === error.value) {
-      result = 0
-    }
-
-    if (args[i]) {
-      result++
-    }
-  }
-
-  if (result === error.value) {
-    return result
-  }
-
-  return !!(Math.floor(Math.abs(result)) & 1)
+  return conditions instanceof Error ? conditions : conditions.filter(Boolean).length % 2 === 1
 }
 
 /**
@@ -227,33 +190,25 @@ export function XOR() {
  *
  * @returns
  */
-export function SWITCH() {
-  let result
-
-  if (arguments.length > 0) {
-    const targetValue = arguments[0]
-    const argc = arguments.length - 1
-    const switchCount = Math.floor(argc / 2)
-    let switchSatisfied = false
-    const hasDefaultClause = argc % 2 !== 0
-    const defaultClause = argc % 2 === 0 ? null : arguments[arguments.length - 1]
-
-    if (switchCount) {
-      for (let index = 0; index < switchCount; index++) {
-        if (targetValue === arguments[index * 2 + 1]) {
-          result = arguments[index * 2 + 2]
-          switchSatisfied = true
-          break
-        }
-      }
-    }
-
-    if (!switchSatisfied) {
-      result = hasDefaultClause ? defaultClause : error.na
-    }
-  } else {
-    result = error.value
+export function SWITCH(expression, ...args) {
+  if (arguments.length === 0) {
+    return error.value
   }
 
-  return result
+  if (expression instanceof Error) {
+    return expression
+  }
+
+  for (let i = 0; i + 1 < args.length; i += 2) {
+    if (args[i] instanceof Error) {
+      return args[i]
+    }
+
+    if (compareValues(expression, args[i]) === 0) {
+      return branchValue(args[i + 1])
+    }
+  }
+
+  // the last argument without a partner is the default
+  return args.length % 2 === 1 ? branchValue(args[args.length - 1]) : error.na
 }

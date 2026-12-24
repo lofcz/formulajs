@@ -1,14 +1,15 @@
 import * as error from './utils/error.js'
 import * as utils from './utils/common.js'
+import { MAX_CELLS } from './utils/arrays.js'
 import { parseNumericText, parseValueText, toLogical, toNumber, toText } from './utils/convert.js'
 import { delimiterLengths } from './utils/delimiters.js'
+import { foldCase, lowerCase, upperCase } from './utils/letter-case.js'
 import { formatNumber } from './utils/number-format.js'
 import { RegexError, compilePattern } from './utils/regex.js'
 import { createWildcardMatcher } from './utils/wildcard.js'
 
 // A longer text is #VALUE! in Excel
 const MAX_TEXT_LENGTH = 32767
-const MAX_CELLS = 10000000
 const MAX_INTEGER = 2147483647
 
 function checkLength(text) {
@@ -576,7 +577,7 @@ export function LOWER(text) {
 
   text = toText(text)
 
-  return text instanceof Error ? text : text.toLowerCase()
+  return text instanceof Error ? text : lowerCase(text)
 }
 
 /**
@@ -629,7 +630,7 @@ export function NUMBERVALUE(text, decimal_separator, group_separator) {
     return text
   }
 
-  if (!utils.isDefined(text)) {
+  if (text === undefined || text === null) {
     return 0
   }
 
@@ -650,7 +651,7 @@ export function NUMBERVALUE(text, decimal_separator, group_separator) {
   }
 
   const decimal = separators[0][0]
-  const group = !utils.isDefined(group_separator) && decimal === ',' ? '.' : separators[1][0]
+  const group = (group_separator === undefined || group_separator === null) && decimal === ',' ? '.' : separators[1][0]
 
   if (decimal === group) {
     return error.value
@@ -711,7 +712,7 @@ export function PROPER(text) {
   return text.replace(/[\p{L}\p{M}]+/gu, (word) => {
     const [first] = word
 
-    return first.toUpperCase() + word.slice(first.length).replace(/./gsu, (char) => char.toLowerCase())
+    return upperCase(first) + lowerCase(word.slice(first.length))
   })
 }
 
@@ -1117,21 +1118,6 @@ export function TEXT(value, format_text) {
 }
 
 /**
- * Lowercases each character on its own (simple case mapping), so that the folded text keeps the
- * positions of the original one (e.g. 'İ' becomes 'i', not the two-character 'i̇').
- */
-function foldCase(text) {
-  let folded = ''
-
-  for (const char of text) {
-    const lower = char.toLowerCase()
-    folded += lower.length === char.length ? lower : String.fromCodePoint(lower.codePointAt(0))
-  }
-
-  return folded
-}
-
-/**
  * Parses an optional integer argument of TEXTAFTER / TEXTBEFORE.
  * Returns the default value when omitted, the error when given an error or an array (#VALUE!),
  * otherwise the number rounded with `round` (an empty cell counts as 0).
@@ -1176,7 +1162,7 @@ function textAroundDelimiter(after, text, delimiter, instance_num, match_mode, m
 
   text = toText(text)
 
-  const delimiterList = Array.isArray(delimiter) ? utils.flatten(delimiter) : [delimiter]
+  const delimiterList = Array.isArray(delimiter) ? delimiter.flat(Infinity) : [delimiter]
 
   if (delimiterList.length === 0) {
     return error.value
@@ -1502,7 +1488,7 @@ export function UNICODE(text) {
 export function UPPER(text) {
   text = toText(text)
 
-  return text instanceof Error ? text : text.toUpperCase()
+  return text instanceof Error ? text : upperCase(text)
 }
 
 /**
@@ -1518,7 +1504,7 @@ export function VALUE(text) {
     return text
   }
 
-  if (!utils.isDefined(text)) {
+  if (text === undefined || text === null) {
     return 0
   }
 
@@ -1546,7 +1532,6 @@ export function VALUETOTEXT(value, format) {
 
 // The functions that count bytes count characters unless the language is Chinese, Japanese or Korean
 export const FINDB = FIND
-export const JIS = DBCS
 export const LEFTB = LEFT
 export const LENB = LEN
 export const MIDB = MID

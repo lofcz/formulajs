@@ -3,26 +3,10 @@ import * as utils from './utils/common.js'
 import { serialFromLocalDate, toNumber, toStrictNumber } from './utils/convert.js'
 import { parseDateTimeText } from './utils/date-text.js'
 import { addMonths, days30E, endOfMonth, isEndOfMonth, yearFraction } from './utils/day-count.js'
-import { MAX_SERIAL, dateFromSerial, serialFromDate } from './utils/serial.js'
+import { checkSerial, dateFromSerial, serialFromDate, toDay, toStrictDay } from './utils/serial.js'
 
 // First day of the week (0 = Sunday) by the return_type of WEEKDAY and WEEKNUM
 const WEEK_STARTS = { 1: 0, 2: 1, 11: 1, 12: 2, 13: 3, 14: 4, 15: 5, 16: 6, 17: 0 }
-
-function checkSerial(serial) {
-  return serial < 0 || serial >= MAX_SERIAL + 1 ? error.num : serial
-}
-
-function toDay(value) {
-  const serial = toNumber(value)
-
-  return serial instanceof Error ? serial : checkSerial(Math.floor(serial))
-}
-
-function toStrictDay(value) {
-  const serial = toStrictNumber(value)
-
-  return serial instanceof Error ? serial : checkSerial(Math.floor(serial))
-}
 
 // Seconds since midnight, an exact half second rounded to the even one
 function secondsOf(serial) {
@@ -111,7 +95,7 @@ function parseHolidays(holidays, isWeekend) {
   const days = new Set()
 
   for (const holiday of [holidays].flat(Infinity)) {
-    if (utils.isDefined(holiday)) {
+    if (holiday !== undefined && holiday !== null) {
       const day = toStrictDay(holiday)
 
       if (day instanceof Error) {
@@ -406,7 +390,7 @@ export function DAYS360(start_date, end_date, method) {
 
   const start = toRoundedDay(start_date)
   const end = toRoundedDay(end_date)
-  const isEuropean = utils.isDefined(method) ? utils.parseBool(method) : false
+  const isEuropean = utils.parseBool(method)
   const someError = utils.anyError(start, end, isEuropean)
 
   if (someError) {

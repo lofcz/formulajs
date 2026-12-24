@@ -41,15 +41,24 @@ export function isLastDayOfMonth(serial) {
   return day === daysInMonth(year, month)
 }
 
+/** The serial number, or #NUM! when it is outside the calendar. */
+export function checkSerial(serial) {
+  return serial < 0 || serial >= MAX_SERIAL + 1 ? error.num : serial
+}
+
 /** Serial number of the day a date argument stands for: a number, a Date or a text. */
+export function toDay(value) {
+  const serial = toNumber(value)
+
+  return serial instanceof Error ? serial : checkSerial(Math.floor(serial))
+}
+
+/** The same without logical values, as the functions of the Analysis ToolPak take a date. */
 export function parseSerial(value) {
-  const number = typeof value === 'boolean' ? error.value : toNumber(value)
+  return typeof value === 'boolean' ? error.value : toDay(value)
+}
 
-  if (number instanceof Error) {
-    return number
-  }
-
-  const serial = Math.floor(number)
-
-  return serial < 0 || serial > MAX_SERIAL ? error.num : serial
+/** The same with #N/A for an argument written empty. */
+export function toStrictDay(value) {
+  return value === undefined ? error.na : parseSerial(value)
 }

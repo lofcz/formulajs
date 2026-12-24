@@ -186,6 +186,7 @@ export function toText(value) {
   return Array.isArray(value) ? error.value : String(value)
 }
 
+/** A logical value of a text function: a number in a text counts, too, unlike for parseBool. */
 export function toLogical(value) {
   if (typeof value === 'boolean') {
     return value

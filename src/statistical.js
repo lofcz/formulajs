@@ -498,7 +498,7 @@ BINOM.INV = function (trials, probability_s, alpha) {
   const isReached = (successes) => {
     const { lower, upper } = binomialTails(successes, trials, probability_s)
 
-    return alpha > 0.5 ? upper <= (1 - alpha) * (1 + 1e-14) : lower >= alpha * (1 - 1e-14)
+    return alpha === 1 ? upper === 0 : lower >= alpha * (1 - 1e-14)
   }
   let low = 0
   let high = trials
@@ -2976,9 +2976,14 @@ WEIBULL.DIST = function (x, alpha, beta, cumulative) {
 
   const power = Math.pow(x / beta, alpha)
 
-  return cumulative
-    ? -Math.expm1(-power)
-    : utils.finiteOrNum((alpha / beta) * Math.pow(x / beta, alpha - 1) * Math.exp(-power))
+  if (cumulative) {
+    return -Math.expm1(-power)
+  }
+
+  // Where the exponential is 0 the power before it may be infinite
+  const decay = Math.exp(-power)
+
+  return decay === 0 ? 0 : utils.finiteOrNum((alpha / beta) * Math.pow(x / beta, alpha - 1) * decay)
 }
 
 export const Z = {}

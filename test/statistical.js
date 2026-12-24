@@ -124,6 +124,10 @@ describe('Statistical', () => {
     expect(statistical.BINOM.INV(6, 'invalid', 0.75)).to.equal(error.value)
     expect(statistical.BINOM.INV(100, 0.3, 1)).to.equal(100)
     expect(statistical.BINOM.INV(1e300, 0.3, 0.5)).to.equal(error.num)
+    // the inverse of the cumulative distribution, also where that is close to 1
+    for (const successes of [0, 3, 9, 20]) {
+      expect(statistical.BINOM.INV(40, 0.3, statistical.BINOM.DIST(successes, 40, 0.3, true))).to.equal(successes)
+    }
   })
 
   it('CHISQ.DIST', () => {
@@ -1244,6 +1248,7 @@ describe('Statistical', () => {
     expect(statistical.WEIBULL.DIST(105, 20, 100, true)).to.approximately(0.9295813900692769, 1e-9)
     expect(statistical.WEIBULL.DIST(105, 20, 100, false)).to.approximately(0.03558886402450435, 1e-9)
     expect(statistical.WEIBULL.DIST(105, 20, 'invalid', false)).to.equal(error.value)
+    expect(statistical.WEIBULL.DIST(120, 150, 0.5, false)).to.equal(0)
   })
 
   it('Z.TEST', () => {

@@ -736,6 +736,15 @@ function searchPattern(pattern, case_sensitivity, search) {
 }
 
 // Expands $n, ${n}, ${name} and $$; undefined when a brace is not closed
+/** What the group of a number or a name captured; of several groups with the name, the first one that did. */
+function groupNamed(match, name) {
+  if (/^\d+$/.test(name)) {
+    return match[Number(name)]
+  }
+
+  return match[match.names.find((known) => known.name === name && match[known.group] !== undefined)?.group]
+}
+
 function expandReplacement(replacement, match) {
   let isValid = true
 
@@ -755,7 +764,7 @@ function expandReplacement(replacement, match) {
       isValid = false
     }
 
-    return match[/^\d+$/.test(name) ? Number(name) : match.names.get(name)] ?? ''
+    return groupNamed(match, name) ?? ''
   })
 
   return isValid ? expanded : undefined

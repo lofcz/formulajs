@@ -504,6 +504,7 @@ describe('Statistical', () => {
   it('GAUSS', () => {
     expect(statistical.GAUSS(2)).to.approximately(0.4772498680518208, 1e-9)
     expect(statistical.GAUSS('invalid')).to.equal(error.value)
+    expect(statistical.GAUSS(1e-9)).to.equal(3.9894221259828555e-10)
     expect(statistical.GAUSS(1e-16)).to.approximately(3.9894228040143277e-17, 1e-31)
   })
 

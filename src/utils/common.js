@@ -254,6 +254,25 @@ export function numbers() {
   return possibleNumbers.filter((el) => typeof el === 'number')
 }
 
+/**
+ * Numbers of an array argument in their order, as Excel reads references: texts, logical values and empty cells are
+ * left out.
+ *
+ * @param {*} values
+ * @returns {number[]|Error} The first error among the values, if there is one.
+ */
+export function numbersIn(values) {
+  const flat = [values].flat(Infinity)
+  const invalid = flat.find((value) => value instanceof Error)
+
+  return invalid || flat.filter((value) => typeof value === 'number' && !Number.isNaN(value))
+}
+
+/** Whole part of a parsed number, which may be an error. */
+export function truncate(number) {
+  return number instanceof Error ? number : Math.trunc(number)
+}
+
 // Parsers
 export function parseBool(bool) {
   if (typeof bool === 'boolean') {

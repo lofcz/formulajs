@@ -86,9 +86,9 @@ describe('Statistical', () => {
 
   it('BETA.DIST', () => {
     expect(statistical.BETA.DIST(2, 8, 10, true, 1, 3)).to.approximately(0.6854705810117458, 1e-9)
-    expect(statistical.BETA.DIST(1 / 52, 0.4, 9.6, false)).to.approximately(9.966606842186748, 1e-9)
+    expect(statistical.BETA.DIST(1 / 52, 0.4, 9.6, false)).to.approximately(9.966606952261634, 1e-9)
     expect(statistical.BETA.DIST(1 / 52, 0.4, 9.6, true)).to.approximately(0.5406016379941343, 1e-9)
-    expect(statistical.BETA.DIST(2, 8, 10)).to.equal(error.value)
+    expect(statistical.BETA.DIST(2, 8, 10)).to.equal(error.na)
     expect(statistical.BETA.DIST(2, 8, 'invalid', 1, 3)).to.equal(error.value)
   })
 
@@ -145,11 +145,11 @@ describe('Statistical', () => {
   it('CHISQ.TEST', () => {
     expect(statistical.CHISQ.TEST()).to.equal(error.na)
     expect(statistical.CHISQ.TEST([58, 11, 10, 35, 25, 23])).to.equal(error.na)
-    expect(statistical.CHISQ.TEST([58, 11, 10, 35, 25, 23], 'a')).to.equal(error.value)
-    expect(statistical.CHISQ.TEST([58, 11, 10, 35, 25, 23], [45.35, 17.56, 16.09, 47.65, 18.44])).to.equal(error.value)
-    expect(statistical.CHISQ.TEST([58, 11, 10, 35, 25, 23], [45.35, 17.56, 16.09, 47.65, 18.44, 16.91])).to.equal(
-      0.006376
-    )
+    expect(statistical.CHISQ.TEST([58, 11, 10, 35, 25, 23], 'a')).to.equal(error.na)
+    expect(statistical.CHISQ.TEST([58, 11, 10, 35, 25, 23], [45.35, 17.56, 16.09, 47.65, 18.44])).to.equal(error.na)
+    expect(
+      statistical.CHISQ.TEST([58, 11, 10, 35, 25, 23], [45.35, 17.56, 16.09, 47.65, 18.44, 16.91])
+    ).to.approximately(0.006376242215, 1e-11)
     expect(
       statistical.CHISQ.TEST(
         [
@@ -163,7 +163,7 @@ describe('Statistical', () => {
           [16.09, 16.91]
         ]
       )
-    ).to.equal(0.000308)
+    ).to.approximately(0.000308192, 1e-9)
     expect(
       statistical.CHISQ.TEST(
         [
@@ -173,7 +173,7 @@ describe('Statistical', () => {
         ],
         [[45.35], [17.56, 18.44], [16.09, 16.91]]
       )
-    ).to.equal(error.value)
+    ).to.equal(error.na)
   })
 
   it('CONFIDENCE.NORM', () => {
@@ -182,7 +182,7 @@ describe('Statistical', () => {
   })
 
   it('CONFIDENCE.T', () => {
-    expect(statistical.CONFIDENCE.T(0.05, 1, 50)).to.approximately(0.28419685015290463, 1e-9)
+    expect(statistical.CONFIDENCE.T(0.05, 1, 50)).to.approximately(0.2841968554957299, 1e-9)
     expect(statistical.CONFIDENCE.T(0.05, 1, 'invalid')).to.equal(error.value)
   })
 
@@ -356,7 +356,7 @@ describe('Statistical', () => {
 
   it('F.INV', () => {
     expect(statistical.F.INV(0.01, 6, 4)).to.approximately(0.10930991412457851, 1e-9)
-    expect(statistical.F.INV(0.0, 6, 4)).to.equal(error.num)
+    expect(statistical.F.INV(0.0, 6, 4)).to.equal(0)
     expect(statistical.F.INV(0.0, 'invalid', 4)).to.equal(error.value)
   })
 
@@ -371,14 +371,14 @@ describe('Statistical', () => {
 
   it('F.TEST', () => {
     expect(statistical.F.TEST()).to.equal(error.na)
-    expect(statistical.F.TEST('invalid', 100)).to.equal(error.na)
+    expect(statistical.F.TEST('invalid', 100)).to.equal(error.div0)
     expect(statistical.F.TEST([1, 3, 5, 7, 9])).to.equal(error.na)
     expect(statistical.F.TEST([1, 3, 5, 7, 9], [])).to.equal(error.div0)
     expect(statistical.F.TEST([1, 3, 5, 7, 9], [1])).to.equal(error.div0)
     expect(statistical.F.TEST([1], [1, 3, 5, 7, 9])).to.equal(error.div0)
     expect(statistical.F.TEST([1], [1])).to.equal(error.div0)
-    expect(statistical.F.TEST([1, 3, 5, 7, 9], [5, 9, 3, 8, 3])).to.approximately(1.282, 1e-3)
-    expect(statistical.F.TEST([4, 2, 5, 1, 3], [8, 3, 9, 0, 1])).to.approximately(0.1497, 1e-4)
+    expect(statistical.F.TEST([6, 7, 9, 15, 21], [20, 28, 31, 38, 40])).to.approximately(0.64831785, 1e-8)
+    expect(statistical.F.TEST([4, 2, 5, 1, 3], [8, 3, 9, 0, 1])).to.approximately(0.09289494267216433, 1e-12)
   })
 
   it('FISHER', () => {
@@ -402,8 +402,8 @@ describe('Statistical', () => {
   })
 
   it('GAMMA', () => {
-    expect(statistical.GAMMA(2.5)).to.approximately(1.3293403919101043, 1e-9)
-    expect(statistical.GAMMA(-3.75)).to.approximately(0.26786611734776916, 1e-9)
+    expect(statistical.GAMMA(2.5)).to.approximately(1.329340388179137, 1e-9)
+    expect(statistical.GAMMA(-3.75)).to.approximately(0.2678661288614166, 1e-9)
     expect(statistical.GAMMA(0)).to.equal(error.num)
     expect(statistical.GAMMA(-2)).to.equal(error.num)
     expect(statistical.GAMMA('invalid')).to.equal(error.value)
@@ -412,9 +412,9 @@ describe('Statistical', () => {
   it('GAMMA.DIST', () => {
     expect(statistical.GAMMA.DIST(1)).to.equal(error.na)
     expect(statistical.GAMMA.DIST(1, 9, 2)).to.equal(error.na)
-    expect(statistical.GAMMA.DIST(-1, 9, 2, true)).to.equal(error.value)
-    expect(statistical.GAMMA.DIST(1, -9, 2, true)).to.equal(error.value)
-    expect(statistical.GAMMA.DIST(1, 9, -2, true)).to.equal(error.value)
+    expect(statistical.GAMMA.DIST(-1, 9, 2, true)).to.equal(error.num)
+    expect(statistical.GAMMA.DIST(1, -9, 2, true)).to.equal(error.num)
+    expect(statistical.GAMMA.DIST(1, 9, -2, true)).to.equal(error.num)
     expect(statistical.GAMMA.DIST('invalid', 9, -2, true)).to.equal(error.value)
     expect(statistical.GAMMA.DIST(1, 'invalid', -2, true)).to.equal(error.value)
     expect(statistical.GAMMA.DIST(1, 9, 'invalid', true)).to.equal(error.value)
@@ -1043,12 +1043,11 @@ describe('Statistical', () => {
   })
 
   it('T.DIST', () => {
-    expect(statistical.T.DIST(1.959999998, 60, 0)).to.equal(error.num)
     expect(statistical.T.DIST(8, 'invalid', 1)).to.equal(error.value)
-    expect(statistical.T.DIST(1.959999998, 60, 1)).to.approximately(0.027322465, 1e-9)
-    expect(statistical.T.DIST(1.959999998, 60, 2)).to.approximately(0.05464493, 1e-9)
-    expect(statistical.T.DIST(3.31, 4, 1)).to.approximately(0.014827220522043, 1e-9)
-    expect(statistical.T.DIST(3.31, 4, 2)).to.approximately(0.029654441044086, 1e-9)
+    // the examples of Microsoft's documentation
+    expect(statistical.T.DIST(60, 1, true)).to.approximately(0.99469533, 1e-8)
+    expect(statistical.T.DIST(8, 3, false)).to.approximately(0.00073691, 1e-8)
+    expect(statistical.T.DIST(1.959999998, 60, true)).to.approximately(1 - 0.027322465, 1e-9)
   })
 
   it('T.DIST.2T', () => {
@@ -1065,7 +1064,7 @@ describe('Statistical', () => {
   it('T.DIST.RT', () => {
     expect(statistical.T.DIST.RT()).to.equal(error.na)
     expect(statistical.T.DIST.RT(1)).to.equal(error.na)
-    expect(statistical.T.DIST.RT(-1, 1)).to.equal(error.num)
+    expect(statistical.T.DIST.RT(-1, 1)).to.approximately(0.75, 1e-12)
     expect(statistical.T.DIST.RT(1.1, 0)).to.equal(error.num)
     expect(statistical.T.DIST.RT('hello', 1)).to.equal(error.value)
     expect(statistical.T.DIST.RT(2, 60)).to.approximately(0.025016522, 1e-9)
@@ -1089,16 +1088,19 @@ describe('Statistical', () => {
   })
 
   it('T.TEST', () => {
-    let known_x = [5, 7, 5, 3, 5, 3, 3, 9]
-    let known_y = [8, 1, 4, 6, 6, 4, 1, 2]
-    expect(statistical.T.TEST(known_x, known_y)).to.approximately(0.41106918968115536, 1e-9)
-    known_x = [3, 4, 5, 8, 9, 1, 2, 4, 5]
-    known_y = [6, 9, 3, 5, 4, 4, 5, 3, 1]
-    expect(statistical.T.TEST(known_x, known_y)).to.approximately(0.923919926765508, 1e-9)
-    known_x = [3, 4, 5, 8, 9, 1, 2, 4, 5]
-    known_y = [6, 9, 3, 5, 4, 4, 5]
-    expect(statistical.T.TEST(known_x, known_y)).to.approximately(0.6141571469712601, 1e-9)
-    expect(statistical.T.TEST('invalid', known_y)).to.equal(error.value)
+    const first = [3, 4, 5, 8, 9, 1, 2, 4, 5]
+    const second = [6, 19, 3, 2, 14, 4, 5, 17, 1]
+    // the example of Microsoft's documentation
+    expect(statistical.T.TEST(first, second, 2, 1)).to.approximately(0.196016, 1e-6)
+    expect(statistical.T.TEST(first, second, 1, 1)).to.approximately(0.196016 / 2, 1e-6)
+    expect(statistical.T.TEST(first, second, 2, 2)).to.approximately(0.19199588676039622, 1e-12)
+    expect(statistical.T.TEST(first, second, 2, 3)).to.approximately(0.20229392336867796, 1e-12)
+    expect(statistical.T.TEST(first, [6, 19, 3], 2, 1)).to.equal(error.na)
+    expect(statistical.T.TEST(first, second, 3, 1)).to.equal(error.num)
+    expect(statistical.T.TEST(first, second, 2, 4)).to.equal(error.num)
+    expect(statistical.T.TEST(first, first, 2, 1)).to.equal(error.div0)
+    expect(statistical.T.TEST('invalid', second, 2, 2)).to.equal(error.div0)
+    expect(statistical.T.TEST(first, second)).to.equal(error.na)
   })
 
   it('TREND', () => {

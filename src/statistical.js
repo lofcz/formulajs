@@ -6,9 +6,128 @@ import * as mathTrig from './math-trig.js'
 import * as lookup from './lookup-reference.js'
 import * as utils from './utils/common.js'
 
+import {
+  betaDensity,
+  betaQuantile,
+  betaTails,
+  binomialDensity,
+  gammaFunction,
+  gammaQuantile,
+  gammaTails,
+  logGamma,
+  normalCdf,
+  normalDensity,
+  normalQuantile,
+  poissonDensity,
+  tDensity,
+  tUpper,
+  tUpperInverse
+} from './utils/special-functions.js'
+
 import { T } from './text.js'
 
-const SQRT2PI = 2.5066282746310002
+function finiteOrNum(number) {
+  return Number.isFinite(number) ? number : error.num
+}
+
+function meanOf(numbers) {
+  return numbers.reduce((sum, number) => sum + number, 0) / numbers.length
+}
+
+function sampleVariance(numbers) {
+  const mean = meanOf(numbers)
+
+  return numbers.reduce((sum, number) => sum + Math.pow(number - mean, 2), 0) / (numbers.length - 1)
+}
+
+function toRows(values) {
+  if (!Array.isArray(values)) {
+    return [[values]]
+  }
+
+  return values.length > 0 && Array.isArray(values[0]) ? values : [values]
+}
+
+// Pairs of numbers from two ranges of the same size; a pair with anything else in it is left out
+function numberPairs(array1, array2) {
+  const flat1 = [array1].flat(Infinity)
+  const flat2 = [array2].flat(Infinity)
+
+  if (flat1.length !== flat2.length) {
+    return error.na
+  }
+
+  const pairs = flat1.map((value, i) => [value, flat2[i]])
+  const invalid = pairs.find(([first, second]) => first instanceof Error || second instanceof Error)
+
+  if (invalid) {
+    return utils.anyError(...invalid)
+  }
+
+  return pairs.filter(([first, second]) => typeof first === 'number' && typeof second === 'number')
+}
+
+function isDegrees(deg_freedom) {
+  return deg_freedom >= 1 && deg_freedom <= 1e10
+}
+
+function gammaDensity(x, alpha, beta) {
+  if (x === 0) {
+    return alpha < 1 ? error.num : alpha === 1 ? 1 / beta : 0
+  }
+
+  const z = x / beta
+
+  return alpha < 1 ? (poissonDensity(alpha, z) * alpha) / x : poissonDensity(alpha - 1, z) / beta
+}
+
+function fTails(x, deg_freedom1, deg_freedom2) {
+  const scaled = deg_freedom1 * x
+  const total = deg_freedom2 + scaled
+
+  return betaTails(scaled / total, deg_freedom2 / total, deg_freedom1 / 2, deg_freedom2 / 2)
+}
+
+function fQuantile(probability, deg_freedom1, deg_freedom2, isUpper) {
+  const { x, y } = betaQuantile(probability, deg_freedom1 / 2, deg_freedom2 / 2, isUpper)
+
+  return finiteOrNum((deg_freedom2 * x) / (deg_freedom1 * y))
+}
+
+// Probabilities of at most and of more than `successes`
+function binomialTails(successes, trials, probability) {
+  if (successes < 0) {
+    return { lower: 0, upper: 1 }
+  }
+
+  return successes >= trials
+    ? { lower: 1, upper: 0 }
+    : betaTails(1 - probability, probability, trials - successes, successes + 1)
+}
+
+function hypergeometricDensity(successes, sample, populationSuccesses, population) {
+  const others = population - populationSuccesses
+  const p = sample / population
+  const q = (population - sample) / population
+
+  return (
+    (binomialDensity(successes, populationSuccesses, p, q) * binomialDensity(sample - successes, others, p, q)) /
+    binomialDensity(sample, population, p, q)
+  )
+}
+
+// Sum of the densities from `successes` down, on the side away from the mean
+function hypergeometricTail(successes, sample, populationSuccesses, population) {
+  let term = hypergeometricDensity(successes, sample, populationSuccesses, population)
+  let sum = term
+
+  for (let i = successes; i > 0 && term > sum * 1e-17; i--) {
+    term *= ((i / (sample - i + 1)) * (population - populationSuccesses - sample + i)) / (populationSuccesses - i + 1)
+    sum += term
+  }
+
+  return sum
+}
 
 /**
  * Reads two paired ranges as numbers, without the pairs that have an empty cell.
@@ -250,25 +369,31 @@ export const BETA = {}
  */
 BETA.DIST = function (x, alpha, beta, cumulative, a, b) {
   if (arguments.length < 4) {
-    return error.value
+    return error.na
   }
-
-  a = a === undefined ? 0 : a
-  b = b === undefined ? 1 : b
 
   x = utils.parseNumber(x)
   alpha = utils.parseNumber(alpha)
   beta = utils.parseNumber(beta)
-  a = utils.parseNumber(a)
-  b = utils.parseNumber(b)
+  cumulative = utils.parseBool(cumulative ?? false)
+  a = a === undefined ? 0 : utils.parseNumber(a)
+  b = b === undefined ? 1 : utils.parseNumber(b)
 
-  if (utils.anyIsError(x, alpha, beta, a, b)) {
-    return error.value
+  const invalid = utils.anyError(x, alpha, beta, cumulative, a, b)
+  if (invalid) {
+    return invalid
   }
 
-  x = (x - a) / (b - a)
+  if (alpha <= 0 || beta <= 0 || x < a || x > b || a >= b) {
+    return error.num
+  }
 
-  return cumulative ? jStat.beta.cdf(x, alpha, beta) : jStat.beta.pdf(x, alpha, beta)
+  const left = (x - a) / (b - a)
+  const right = (b - x) / (b - a)
+
+  return finiteOrNum(
+    cumulative ? betaTails(left, right, alpha, beta).lower : betaDensity(left, right, alpha, beta) / (b - a)
+  )
 }
 
 /**
@@ -283,20 +408,30 @@ BETA.DIST = function (x, alpha, beta, cumulative, a, b) {
  * @param {*} [b] Optional. An upper bound to the interval of x.
  * @returns
  */
-BETA.INV = (probability, alpha, beta, a, b) => {
-  a = a === undefined ? 0 : a
-  b = b === undefined ? 1 : b
+BETA.INV = function (probability, alpha, beta, a, b) {
+  if (arguments.length < 3) {
+    return error.na
+  }
+
   probability = utils.parseNumber(probability)
   alpha = utils.parseNumber(alpha)
   beta = utils.parseNumber(beta)
-  a = utils.parseNumber(a)
-  b = utils.parseNumber(b)
+  a = a === undefined ? 0 : utils.parseNumber(a)
+  b = b === undefined ? 1 : utils.parseNumber(b)
 
-  if (utils.anyIsError(probability, alpha, beta, a, b)) {
-    return error.value
+  const invalid = utils.anyError(probability, alpha, beta, a, b)
+  if (invalid) {
+    return invalid
   }
 
-  return jStat.beta.inv(probability, alpha, beta) * (b - a) + a
+  if (probability <= 0 || probability > 1 || alpha <= 0 || beta <= 0 || a >= b) {
+    return error.num
+  }
+
+  const { x, y } = betaQuantile(probability, alpha, beta, false)
+
+  // Measured from the nearer bound
+  return finiteOrNum(x < 0.5 ? a + x * (b - a) : b - y * (b - a))
 }
 
 export const BINOM = {}
@@ -312,19 +447,30 @@ export const BINOM = {}
  * @param {*} cumulative A logical value that determines the form of the function. If cumulative is TRUE, then BINOM.DIST returns the cumulative distribution function, which is the probability that there are at most number_s successes; if FALSE, it returns the probability mass function, which is the probability that there are number_s successes.
  * @returns
  */
-BINOM.DIST = (number_s, trials, probability_s, cumulative) => {
-  number_s = utils.parseNumber(number_s)
-  trials = utils.parseNumber(trials)
-  probability_s = utils.parseNumber(probability_s)
-  cumulative = utils.parseNumber(cumulative)
-
-  if (utils.anyIsError(number_s, trials, probability_s, cumulative)) {
-    return error.value
+BINOM.DIST = function (number_s, trials, probability_s, cumulative) {
+  if (arguments.length < 4) {
+    return error.na
   }
 
-  return cumulative
-    ? jStat.binomial.cdf(number_s, trials, probability_s)
-    : jStat.binomial.pdf(number_s, trials, probability_s)
+  number_s = utils.truncate(utils.parseNumber(number_s))
+  trials = utils.truncate(utils.parseNumber(trials))
+  probability_s = utils.parseNumber(probability_s)
+  cumulative = utils.parseBool(cumulative ?? false)
+
+  const invalid = utils.anyError(number_s, trials, probability_s, cumulative)
+  if (invalid) {
+    return invalid
+  }
+
+  if (number_s < 0 || number_s > trials || probability_s < 0 || probability_s > 1) {
+    return error.num
+  }
+
+  return finiteOrNum(
+    cumulative
+      ? binomialTails(number_s, trials, probability_s).lower
+      : binomialDensity(number_s, trials, probability_s, 1 - probability_s)
+  )
 }
 
 /**
@@ -338,25 +484,39 @@ BINOM.DIST = (number_s, trials, probability_s, cumulative) => {
  * @param {*} [number_s2] Optional. If provided, returns the probability that the number of successful trials will fall between Number_s and number_s2. Must be greater than or equal to Number_s and less than or equal to Trials.
  * @returns
  */
-BINOM.DIST.RANGE = (trials, probability_s, number_s, number_s2) => {
-  number_s2 = number_s2 === undefined ? number_s : number_s2
+BINOM.DIST.RANGE = function (trials, probability_s, number_s, number_s2) {
+  if (arguments.length < 3) {
+    return error.na
+  }
 
-  trials = utils.parseNumber(trials)
+  trials = utils.truncate(utils.parseNumber(trials))
   probability_s = utils.parseNumber(probability_s)
-  number_s = utils.parseNumber(number_s)
-  number_s2 = utils.parseNumber(number_s2)
+  number_s = utils.truncate(utils.parseNumber(number_s))
+  number_s2 = number_s2 === undefined ? number_s : utils.truncate(utils.parseNumber(number_s2))
 
-  if (utils.anyIsError(trials, probability_s, number_s, number_s2)) {
-    return error.value
+  const invalid = utils.anyError(trials, probability_s, number_s, number_s2)
+  if (invalid) {
+    return invalid
   }
 
-  let result = 0
-
-  for (let i = number_s; i <= number_s2; i++) {
-    result += mathTrig.COMBIN(trials, i) * Math.pow(probability_s, i) * Math.pow(1 - probability_s, trials - i)
+  if (probability_s < 0 || probability_s > 1 || number_s < 0 || number_s > number_s2 || number_s2 > trials) {
+    return error.num
   }
 
-  return result
+  if (number_s2 - number_s < 1000) {
+    let result = 0
+
+    for (let i = number_s; i <= number_s2; i++) {
+      result += binomialDensity(i, trials, probability_s, 1 - probability_s)
+    }
+
+    return Math.min(1, result)
+  }
+
+  const below = binomialTails(number_s - 1, trials, probability_s)
+  const upTo = binomialTails(number_s2, trials, probability_s)
+
+  return finiteOrNum(number_s > trials * probability_s ? below.upper - upTo.upper : upTo.lower - below.lower)
 }
 
 /**
@@ -369,24 +529,40 @@ BINOM.DIST.RANGE = (trials, probability_s, number_s, number_s2) => {
  * @param {*} alpha The criterion value.
  * @returns
  */
-BINOM.INV = (trials, probability_s, alpha) => {
-  trials = utils.parseNumber(trials)
+BINOM.INV = function (trials, probability_s, alpha) {
+  if (arguments.length < 3) {
+    return error.na
+  }
+
+  trials = utils.truncate(utils.parseNumber(trials))
   probability_s = utils.parseNumber(probability_s)
   alpha = utils.parseNumber(alpha)
 
-  if (utils.anyIsError(trials, probability_s, alpha)) {
-    return error.value
+  const invalid = utils.anyError(trials, probability_s, alpha)
+  if (invalid) {
+    return invalid
   }
 
-  let x = 0
+  if (trials < 0 || probability_s < 0 || probability_s > 1 || alpha < 0 || alpha > 1) {
+    return error.num
+  }
 
-  while (x <= trials) {
-    if (jStat.binomial.cdf(x, trials, probability_s) >= alpha) {
-      return x
+  // A probability that equals alpha in exact arithmetic may be one rounding step below it
+  const target = alpha * (1 - 1e-14)
+  let low = 0
+  let high = trials
+
+  while (low < high) {
+    const middle = Math.floor((low + high) / 2)
+
+    if (binomialTails(middle, trials, probability_s).lower >= target) {
+      high = middle
+    } else {
+      low = middle + 1
     }
-
-    x++
   }
+
+  return low
 }
 
 export const CHISQ = {}
@@ -401,15 +577,25 @@ export const CHISQ = {}
  * @param {*} cumulative A logical value that determines the form of the function. If cumulative is TRUE, CHISQ.DIST returns the cumulative distribution function; if FALSE, it returns the probability density function.
  * @returns
  */
-CHISQ.DIST = (x, deg_freedom, cumulative) => {
-  x = utils.parseNumber(x)
-  deg_freedom = utils.parseNumber(deg_freedom)
-
-  if (utils.anyIsError(x, deg_freedom)) {
-    return error.value
+CHISQ.DIST = function (x, deg_freedom, cumulative) {
+  if (arguments.length < 3) {
+    return error.na
   }
 
-  return cumulative ? jStat.chisquare.cdf(x, deg_freedom) : jStat.chisquare.pdf(x, deg_freedom)
+  x = utils.parseNumber(x)
+  deg_freedom = utils.truncate(utils.parseNumber(deg_freedom))
+  cumulative = utils.parseBool(cumulative ?? false)
+
+  const invalid = utils.anyError(x, deg_freedom, cumulative)
+  if (invalid) {
+    return invalid
+  }
+
+  if (x < 0 || !isDegrees(deg_freedom)) {
+    return error.num
+  }
+
+  return cumulative ? gammaTails(deg_freedom / 2, x / 2).lower : gammaDensity(x, deg_freedom / 2, 2)
 }
 
 /**
@@ -421,20 +607,24 @@ CHISQ.DIST = (x, deg_freedom, cumulative) => {
  * @param {*} deg_freedom The number of degrees of freedom.
  * @returns
  */
-CHISQ.DIST.RT = (x, deg_freedom) => {
-  if (!x | !deg_freedom) {
+CHISQ.DIST.RT = function (x, deg_freedom) {
+  if (arguments.length < 2) {
     return error.na
   }
 
-  if (x < 1 || deg_freedom > Math.pow(10, 10)) {
+  x = utils.parseNumber(x)
+  deg_freedom = utils.truncate(utils.parseNumber(deg_freedom))
+
+  const invalid = utils.anyError(x, deg_freedom)
+  if (invalid) {
+    return invalid
+  }
+
+  if (x < 0 || !isDegrees(deg_freedom)) {
     return error.num
   }
 
-  if (typeof x !== 'number' || typeof deg_freedom !== 'number') {
-    return error.value
-  }
-
-  return 1 - jStat.chisquare.cdf(x, deg_freedom)
+  return gammaTails(deg_freedom / 2, x / 2).upper
 }
 
 /**
@@ -446,15 +636,24 @@ CHISQ.DIST.RT = (x, deg_freedom) => {
  * @param {*} deg_freedom The number of degrees of freedom.
  * @returns
  */
-CHISQ.INV = (probability, deg_freedom) => {
-  probability = utils.parseNumber(probability)
-  deg_freedom = utils.parseNumber(deg_freedom)
-
-  if (utils.anyIsError(probability, deg_freedom)) {
-    return error.value
+CHISQ.INV = function (probability, deg_freedom) {
+  if (arguments.length < 2) {
+    return error.na
   }
 
-  return jStat.chisquare.inv(probability, deg_freedom)
+  probability = utils.parseNumber(probability)
+  deg_freedom = utils.truncate(utils.parseNumber(deg_freedom))
+
+  const invalid = utils.anyError(probability, deg_freedom)
+  if (invalid) {
+    return invalid
+  }
+
+  if (probability < 0 || probability >= 1 || !isDegrees(deg_freedom)) {
+    return error.num
+  }
+
+  return 2 * gammaQuantile(probability, deg_freedom / 2, false)
 }
 
 /**
@@ -466,20 +665,24 @@ CHISQ.INV = (probability, deg_freedom) => {
  * @param {*} deg_freedom The number of degrees of freedom.
  * @returns
  */
-CHISQ.INV.RT = (probability, deg_freedom) => {
-  if (!probability | !deg_freedom) {
+CHISQ.INV.RT = function (probability, deg_freedom) {
+  if (arguments.length < 2) {
     return error.na
   }
 
-  if (probability < 0 || probability > 1 || deg_freedom < 1 || deg_freedom > Math.pow(10, 10)) {
+  probability = utils.parseNumber(probability)
+  deg_freedom = utils.truncate(utils.parseNumber(deg_freedom))
+
+  const invalid = utils.anyError(probability, deg_freedom)
+  if (invalid) {
+    return invalid
+  }
+
+  if (probability <= 0 || probability > 1 || !isDegrees(deg_freedom)) {
     return error.num
   }
 
-  if (typeof probability !== 'number' || typeof deg_freedom !== 'number') {
-    return error.value
-  }
-
-  return jStat.chisquare.inv(1.0 - probability, deg_freedom)
+  return 2 * gammaQuantile(probability, deg_freedom / 2, true)
 }
 
 /**
@@ -492,85 +695,46 @@ CHISQ.INV.RT = (probability, deg_freedom) => {
  * @returns
  */
 CHISQ.TEST = function (actual_range, expected_range) {
-  if (arguments.length !== 2) {
+  if (arguments.length < 2) {
     return error.na
   }
 
-  if (!(actual_range instanceof Array) || !(expected_range instanceof Array)) {
-    return error.value
+  const actual = toRows(actual_range)
+  const expected = toRows(expected_range)
+  const rows = actual.length
+  const columns = actual[0].length
+
+  if (expected.length !== rows || expected[0].length !== columns) {
+    return error.na
   }
 
-  if (actual_range.length !== expected_range.length) {
-    return error.value
-  }
+  let chi = 0
 
-  if (actual_range[0] && expected_range[0] && actual_range[0].length !== expected_range[0].length) {
-    return error.value
-  }
+  for (let i = 0; i < rows; i++) {
+    for (let j = 0; j < columns; j++) {
+      const observed = actual[i][j]
+      const theoretical = expected[i][j]
+      const invalid = utils.anyError(observed, theoretical)
 
-  const row = actual_range.length
+      if (invalid) {
+        return invalid
+      }
 
-  let tmp, i, j
+      if (typeof observed !== 'number' || typeof theoretical !== 'number') {
+        continue
+      }
 
-  // Convert single-dimension array into two-dimension array
+      if (theoretical === 0) {
+        return error.div0
+      }
 
-  for (i = 0; i < row; i++) {
-    if (!(actual_range[i] instanceof Array)) {
-      tmp = actual_range[i]
-
-      actual_range[i] = []
-      actual_range[i].push(tmp)
-    }
-
-    if (!(expected_range[i] instanceof Array)) {
-      tmp = expected_range[i]
-
-      expected_range[i] = []
-      expected_range[i].push(tmp)
-    }
-  }
-
-  const col = actual_range[0].length
-  const dof = col === 1 ? row - 1 : (row - 1) * (col - 1)
-
-  let xsqr = 0
-
-  const Pi = Math.PI
-
-  for (i = 0; i < row; i++) {
-    for (j = 0; j < col; j++) {
-      xsqr += Math.pow(actual_range[i][j] - expected_range[i][j], 2) / expected_range[i][j]
+      chi += Math.pow(observed - theoretical, 2) / theoretical
     }
   }
 
-  // Get independency by X square and its degree of freedom
-  function ChiSq(xsqr, dof) {
-    let p = Math.exp(-0.5 * xsqr)
+  const deg_freedom = rows > 1 && columns > 1 ? (rows - 1) * (columns - 1) : rows * columns - 1
 
-    if (dof % 2 === 1) {
-      p = p * Math.sqrt((2 * xsqr) / Pi)
-    }
-
-    let k = dof
-
-    while (k >= 2) {
-      p = (p * xsqr) / k
-      k = k - 2
-    }
-
-    let t = p
-    let a = dof
-
-    while (t > 0.0000000001 * p) {
-      a = a + 2
-      t = (t * xsqr) / a
-      p = p + t
-    }
-
-    return 1 - p
-  }
-
-  return Math.round(ChiSq(xsqr, dof) * 1000000) / 1000000
+  return deg_freedom < 1 ? error.na : gammaTails(deg_freedom / 2, chi / 2).upper
 }
 
 export const CONFIDENCE = {}
@@ -585,16 +749,25 @@ export const CONFIDENCE = {}
  * @param {*} size The sample size.
  * @returns
  */
-CONFIDENCE.NORM = (alpha, standard_dev, size) => {
-  alpha = utils.parseNumber(alpha)
-  standard_dev = utils.parseNumber(standard_dev)
-  size = utils.parseNumber(size)
-
-  if (utils.anyIsError(alpha, standard_dev, size)) {
-    return error.value
+CONFIDENCE.NORM = function (alpha, standard_dev, size) {
+  if (arguments.length < 3) {
+    return error.na
   }
 
-  return jStat.normalci(1, alpha, standard_dev, size)[1] - 1
+  alpha = utils.parseNumber(alpha)
+  standard_dev = utils.parseNumber(standard_dev)
+  size = utils.truncate(utils.parseNumber(size))
+
+  const invalid = utils.anyError(alpha, standard_dev, size)
+  if (invalid) {
+    return invalid
+  }
+
+  if (alpha <= 0 || alpha >= 1 || standard_dev <= 0 || size < 1) {
+    return error.num
+  }
+
+  return (-normalQuantile(alpha / 2) * standard_dev) / Math.sqrt(size)
 }
 
 /**
@@ -607,16 +780,29 @@ CONFIDENCE.NORM = (alpha, standard_dev, size) => {
  * @param {*} size The sample size.
  * @returns
  */
-CONFIDENCE.T = (alpha, standard_dev, size) => {
-  alpha = utils.parseNumber(alpha)
-  standard_dev = utils.parseNumber(standard_dev)
-  size = utils.parseNumber(size)
-
-  if (utils.anyIsError(alpha, standard_dev, size)) {
-    return error.value
+CONFIDENCE.T = function (alpha, standard_dev, size) {
+  if (arguments.length < 3) {
+    return error.na
   }
 
-  return jStat.tci(1, alpha, standard_dev, size)[1] - 1
+  alpha = utils.parseNumber(alpha)
+  standard_dev = utils.parseNumber(standard_dev)
+  size = utils.truncate(utils.parseNumber(size))
+
+  const invalid = utils.anyError(alpha, standard_dev, size)
+  if (invalid) {
+    return invalid
+  }
+
+  if (alpha <= 0 || alpha >= 1 || standard_dev <= 0 || size < 1) {
+    return error.num
+  }
+
+  if (size === 1) {
+    return error.div0
+  }
+
+  return finiteOrNum((tUpperInverse(alpha / 2, size - 1) * standard_dev) / Math.sqrt(size))
 }
 
 /**
@@ -854,15 +1040,25 @@ export const EXPON = {}
  * @param {*} cumulative A logical value that indicates which form of the exponential function to provide. If cumulative is TRUE, EXPON.DIST returns the cumulative distribution function; if FALSE, it returns the probability density function.
  * @returns
  */
-EXPON.DIST = (x, lambda, cumulative) => {
-  x = utils.parseNumber(x)
-  lambda = utils.parseNumber(lambda)
-
-  if (utils.anyIsError(x, lambda)) {
-    return error.value
+EXPON.DIST = function (x, lambda, cumulative) {
+  if (arguments.length < 3) {
+    return error.na
   }
 
-  return cumulative ? jStat.exponential.cdf(x, lambda) : jStat.exponential.pdf(x, lambda)
+  x = utils.parseNumber(x)
+  lambda = utils.parseNumber(lambda)
+  cumulative = utils.parseBool(cumulative ?? false)
+
+  const invalid = utils.anyError(x, lambda, cumulative)
+  if (invalid) {
+    return invalid
+  }
+
+  if (x < 0 || lambda <= 0) {
+    return error.num
+  }
+
+  return cumulative ? -Math.expm1(-lambda * x) : lambda * Math.exp(-lambda * x)
 }
 
 export const F = {}
@@ -878,18 +1074,33 @@ export const F = {}
  * @param {*} cumulative A logical value that determines the form of the function. If cumulative is TRUE, F.DIST returns the cumulative distribution function; if FALSE, it returns the probability density function.
  * @returns
  */
-F.DIST = (x, deg_freedom1, deg_freedom2, cumulative) => {
-  x = utils.parseNumber(x)
-  deg_freedom1 = utils.parseNumber(deg_freedom1)
-  deg_freedom2 = utils.parseNumber(deg_freedom2)
-
-  if (utils.anyIsError(x, deg_freedom1, deg_freedom2)) {
-    return error.value
+F.DIST = function (x, deg_freedom1, deg_freedom2, cumulative) {
+  if (arguments.length < 4) {
+    return error.na
   }
 
-  return cumulative
-    ? jStat.centralF.cdf(x, deg_freedom1, deg_freedom2)
-    : jStat.centralF.pdf(x, deg_freedom1, deg_freedom2)
+  x = utils.parseNumber(x)
+  deg_freedom1 = utils.truncate(utils.parseNumber(deg_freedom1))
+  deg_freedom2 = utils.truncate(utils.parseNumber(deg_freedom2))
+  cumulative = utils.parseBool(cumulative ?? false)
+
+  const invalid = utils.anyError(x, deg_freedom1, deg_freedom2, cumulative)
+  if (invalid) {
+    return invalid
+  }
+
+  if (x < 0 || !isDegrees(deg_freedom1) || !isDegrees(deg_freedom2)) {
+    return error.num
+  }
+
+  if (cumulative) {
+    return finiteOrNum(fTails(x, deg_freedom1, deg_freedom2).lower)
+  }
+
+  const total = deg_freedom2 + deg_freedom1 * x
+  const density = betaDensity((deg_freedom1 * x) / total, deg_freedom2 / total, deg_freedom1 / 2, deg_freedom2 / 2)
+
+  return finiteOrNum((density * deg_freedom1 * deg_freedom2) / total / total)
 }
 
 /**
@@ -903,19 +1114,24 @@ F.DIST = (x, deg_freedom1, deg_freedom2, cumulative) => {
  * @returns
  */
 F.DIST.RT = function (x, deg_freedom1, deg_freedom2) {
-  if (arguments.length !== 3) {
+  if (arguments.length < 3) {
     return error.na
   }
 
-  if (x < 0 || deg_freedom1 < 1 || deg_freedom2 < 1) {
+  x = utils.parseNumber(x)
+  deg_freedom1 = utils.truncate(utils.parseNumber(deg_freedom1))
+  deg_freedom2 = utils.truncate(utils.parseNumber(deg_freedom2))
+
+  const invalid = utils.anyError(x, deg_freedom1, deg_freedom2)
+  if (invalid) {
+    return invalid
+  }
+
+  if (x < 0 || !isDegrees(deg_freedom1) || !isDegrees(deg_freedom2)) {
     return error.num
   }
 
-  if (typeof x !== 'number' || typeof deg_freedom1 !== 'number' || typeof deg_freedom2 !== 'number') {
-    return error.value
-  }
-
-  return 1 - jStat.centralF.cdf(x, deg_freedom1, deg_freedom2)
+  return finiteOrNum(fTails(x, deg_freedom1, deg_freedom2).upper)
 }
 
 /**
@@ -928,20 +1144,25 @@ F.DIST.RT = function (x, deg_freedom1, deg_freedom2) {
  * @param {*} deg_freedom2 The denominator degrees of freedom.
  * @returns
  */
-F.INV = (probability, deg_freedom1, deg_freedom2) => {
-  probability = utils.parseNumber(probability)
-  deg_freedom1 = utils.parseNumber(deg_freedom1)
-  deg_freedom2 = utils.parseNumber(deg_freedom2)
-
-  if (utils.anyIsError(probability, deg_freedom1, deg_freedom2)) {
-    return error.value
+F.INV = function (probability, deg_freedom1, deg_freedom2) {
+  if (arguments.length < 3) {
+    return error.na
   }
 
-  if (probability <= 0.0 || probability > 1.0) {
+  probability = utils.parseNumber(probability)
+  deg_freedom1 = utils.truncate(utils.parseNumber(deg_freedom1))
+  deg_freedom2 = utils.truncate(utils.parseNumber(deg_freedom2))
+
+  const invalid = utils.anyError(probability, deg_freedom1, deg_freedom2)
+  if (invalid) {
+    return invalid
+  }
+
+  if (probability < 0 || probability > 1 || !isDegrees(deg_freedom1) || !isDegrees(deg_freedom2)) {
     return error.num
   }
 
-  return jStat.centralF.inv(probability, deg_freedom1, deg_freedom2)
+  return fQuantile(probability, deg_freedom1, deg_freedom2, false)
 }
 
 /**
@@ -955,26 +1176,24 @@ F.INV = (probability, deg_freedom1, deg_freedom2) => {
  * @returns
  */
 F.INV.RT = function (probability, deg_freedom1, deg_freedom2) {
-  if (arguments.length !== 3) {
+  if (arguments.length < 3) {
     return error.na
   }
 
-  if (
-    probability < 0 ||
-    probability > 1 ||
-    deg_freedom1 < 1 ||
-    deg_freedom1 > Math.pow(10, 10) ||
-    deg_freedom2 < 1 ||
-    deg_freedom2 > Math.pow(10, 10)
-  ) {
+  probability = utils.parseNumber(probability)
+  deg_freedom1 = utils.truncate(utils.parseNumber(deg_freedom1))
+  deg_freedom2 = utils.truncate(utils.parseNumber(deg_freedom2))
+
+  const invalid = utils.anyError(probability, deg_freedom1, deg_freedom2)
+  if (invalid) {
+    return invalid
+  }
+
+  if (probability <= 0 || probability > 1 || !isDegrees(deg_freedom1) || !isDegrees(deg_freedom2)) {
     return error.num
   }
 
-  if (typeof probability !== 'number' || typeof deg_freedom1 !== 'number' || typeof deg_freedom2 !== 'number') {
-    return error.value
-  }
-
-  return jStat.centralF.inv(1.0 - probability, deg_freedom1, deg_freedom2)
+  return fQuantile(probability, deg_freedom1, deg_freedom2, true)
 }
 
 /**
@@ -986,35 +1205,37 @@ F.INV.RT = function (probability, deg_freedom1, deg_freedom2) {
  * @param {*} array2 The second array or range of data.
  * @returns
  */
-F.TEST = (array1, array2) => {
-  if (!array1 || !array2) {
+F.TEST = function (array1, array2) {
+  if (arguments.length < 2) {
     return error.na
   }
 
-  if (!(array1 instanceof Array) || !(array2 instanceof Array)) {
-    return error.na
+  array1 = utils.numbersIn(array1)
+  array2 = utils.numbersIn(array2)
+
+  const invalid = utils.anyError(array1, array2)
+  if (invalid) {
+    return invalid
   }
 
-  if (array1.length < 2 || array2.length < 2) {
+  const deg_freedom1 = array1.length - 1
+  const deg_freedom2 = array2.length - 1
+
+  if (deg_freedom1 < 1 || deg_freedom2 < 1) {
     return error.div0
   }
 
-  const sumOfSquares = (values, x1) => {
-    let sum = 0
+  const squares1 = deg_freedom1 * sampleVariance(array1)
+  const squares2 = deg_freedom2 * sampleVariance(array2)
 
-    for (let i = 0; i < values.length; i++) {
-      sum += Math.pow(values[i] - x1, 2)
-    }
-
-    return sum
+  if (squares1 === 0 || squares2 === 0) {
+    return error.div0
   }
 
-  const x1 = mathTrig.SUM(array1) / array1.length
-  const x2 = mathTrig.SUM(array2) / array2.length
-  const sum1 = sumOfSquares(array1, x1) / (array1.length - 1)
-  const sum2 = sumOfSquares(array2, x2) / (array2.length - 1)
+  const total = squares1 + squares2
+  const { lower, upper } = betaTails(squares1 / total, squares2 / total, deg_freedom1 / 2, deg_freedom2 / 2)
 
-  return sum1 / sum2
+  return finiteOrNum(2 * Math.min(lower, upper))
 }
 
 /**
@@ -1146,21 +1367,18 @@ export function FREQUENCY(data_array, bins_array) {
  * @returns
  */
 export function GAMMA(number) {
+  if (arguments.length < 1) {
+    return error.na
+  }
+
   number = utils.parseNumber(number)
 
-  if (number instanceof Error) {
-    return number
+  const invalid = utils.anyError(number)
+  if (invalid) {
+    return invalid
   }
 
-  if (number === 0) {
-    return error.num
-  }
-
-  if (parseInt(number, 10) === number && number < 0) {
-    return error.num
-  }
-
-  return jStat.gammafn(number)
+  return finiteOrNum(gammaFunction(number))
 }
 
 /**
@@ -1174,20 +1392,26 @@ export function GAMMA(number) {
  * @param {*} cumulative A logical value that determines the form of the function. If cumulative is TRUE, GAMMA.DIST returns the cumulative distribution function; if FALSE, it returns the probability density function.
  * @returns
  */
-GAMMA.DIST = function (value, alpha, beta, cumulative) {
-  if (arguments.length !== 4) {
+GAMMA.DIST = function (x, alpha, beta, cumulative) {
+  if (arguments.length < 4) {
     return error.na
   }
 
-  if (value < 0 || alpha <= 0 || beta <= 0) {
-    return error.value
+  x = utils.parseNumber(x)
+  alpha = utils.parseNumber(alpha)
+  beta = utils.parseNumber(beta)
+  cumulative = utils.parseBool(cumulative ?? false)
+
+  const invalid = utils.anyError(x, alpha, beta, cumulative)
+  if (invalid) {
+    return invalid
   }
 
-  if (typeof value !== 'number' || typeof alpha !== 'number' || typeof beta !== 'number') {
-    return error.value
+  if (x < 0 || alpha <= 0 || beta <= 0) {
+    return error.num
   }
 
-  return cumulative ? jStat.gamma.cdf(value, alpha, beta, true) : jStat.gamma.pdf(value, alpha, beta, false)
+  return cumulative ? gammaTails(alpha, x / beta).lower : gammaDensity(x, alpha, beta)
 }
 
 /**
@@ -1201,19 +1425,24 @@ GAMMA.DIST = function (value, alpha, beta, cumulative) {
  * @returns
  */
 GAMMA.INV = function (probability, alpha, beta) {
-  if (arguments.length !== 3) {
+  if (arguments.length < 3) {
     return error.na
   }
 
-  if (probability < 0 || probability > 1 || alpha <= 0 || beta <= 0) {
+  probability = utils.parseNumber(probability)
+  alpha = utils.parseNumber(alpha)
+  beta = utils.parseNumber(beta)
+
+  const invalid = utils.anyError(probability, alpha, beta)
+  if (invalid) {
+    return invalid
+  }
+
+  if (probability < 0 || probability >= 1 || alpha <= 0 || beta <= 0) {
     return error.num
   }
 
-  if (typeof probability !== 'number' || typeof alpha !== 'number' || typeof beta !== 'number') {
-    return error.value
-  }
-
-  return jStat.gamma.inv(probability, alpha, beta)
+  return gammaQuantile(probability, alpha, false) * beta
 }
 
 /**
@@ -1225,13 +1454,22 @@ GAMMA.INV = function (probability, alpha, beta) {
  * @returns
  */
 export function GAMMALN(x) {
-  x = utils.parseNumber(x)
-
-  if (x instanceof Error) {
-    return x
+  if (arguments.length < 1) {
+    return error.na
   }
 
-  return jStat.gammaln(x)
+  x = utils.parseNumber(x)
+
+  const invalid = utils.anyError(x)
+  if (invalid) {
+    return invalid
+  }
+
+  if (x <= 0) {
+    return error.num
+  }
+
+  return logGamma(x)
 }
 
 /**
@@ -1243,19 +1481,7 @@ export function GAMMALN(x) {
  * @returns
  */
 GAMMALN.PRECISE = function (x) {
-  if (arguments.length !== 1) {
-    return error.na
-  }
-
-  if (x <= 0) {
-    return error.num
-  }
-
-  if (typeof x !== 'number') {
-    return error.value
-  }
-
-  return jStat.gammaln(x)
+  return arguments.length < 1 ? error.na : GAMMALN(x)
 }
 
 /**
@@ -1267,13 +1493,18 @@ GAMMALN.PRECISE = function (x) {
  * @returns
  */
 export function GAUSS(z) {
-  z = utils.parseNumber(z)
-
-  if (z instanceof Error) {
-    return z
+  if (arguments.length < 1) {
+    return error.na
   }
 
-  return jStat.normal.cdf(z, 0, 1) - 0.5
+  z = utils.parseNumber(z)
+
+  const invalid = utils.anyError(z)
+  if (invalid) {
+    return invalid
+  }
+
+  return normalCdf(z) - 0.5
 }
 
 /**
@@ -1434,33 +1665,49 @@ export const HYPGEOM = {}
  * @param {*} cumulative A logical value that determines the form of the function. If cumulative is TRUE, then HYPGEOM.DIST returns the cumulative distribution function; if FALSE, it returns the probability mass function.
  * @returns
  */
-HYPGEOM.DIST = (sample_s, number_sample, population_s, number_pop, cumulative) => {
-  sample_s = utils.parseNumber(sample_s)
-  number_sample = utils.parseNumber(number_sample)
-  population_s = utils.parseNumber(population_s)
-  number_pop = utils.parseNumber(number_pop)
-
-  if (utils.anyIsError(sample_s, number_sample, population_s, number_pop)) {
-    return error.value
+HYPGEOM.DIST = function (sample_s, number_sample, population_s, number_pop, cumulative) {
+  if (arguments.length < 5) {
+    return error.na
   }
 
-  function pdf(x, n, M, N) {
-    return (mathTrig.COMBIN(M, x) * mathTrig.COMBIN(N - M, n - x)) / mathTrig.COMBIN(N, n)
+  sample_s = utils.truncate(utils.parseNumber(sample_s))
+  number_sample = utils.truncate(utils.parseNumber(number_sample))
+  population_s = utils.truncate(utils.parseNumber(population_s))
+  number_pop = utils.truncate(utils.parseNumber(number_pop))
+  cumulative = utils.parseBool(cumulative ?? false)
+
+  const invalid = utils.anyError(sample_s, number_sample, population_s, number_pop, cumulative)
+  if (invalid) {
+    return invalid
   }
 
-  function cdf(x, n, M, N) {
-    let result = 0
+  const most = Math.min(number_sample, population_s)
 
-    for (let i = 0; i <= x; i++) {
-      result += pdf(i, n, M, N)
-    }
-
-    return result
+  if (
+    number_sample < 1 ||
+    number_sample > number_pop ||
+    population_s < 1 ||
+    population_s > number_pop ||
+    sample_s < Math.max(0, number_sample - number_pop + population_s) ||
+    sample_s > most
+  ) {
+    return error.num
   }
 
-  return cumulative
-    ? cdf(sample_s, number_sample, population_s, number_pop)
-    : pdf(sample_s, number_sample, population_s, number_pop)
+  if (!cumulative) {
+    return hypergeometricDensity(sample_s, number_sample, population_s, number_pop)
+  }
+
+  if (sample_s === most) {
+    return 1
+  }
+
+  if (sample_s * number_pop <= number_sample * population_s) {
+    return hypergeometricTail(sample_s, number_sample, population_s, number_pop)
+  }
+
+  // Above the mean the upper tail is the small one; it is counted by the members that are no successes
+  return 1 - hypergeometricTail(number_sample - sample_s - 1, number_sample, number_pop - population_s, number_pop)
 }
 
 /**
@@ -1644,16 +1891,28 @@ export const LOGNORM = {}
  * @param {*} cumulative A logical value that determines the form of the function. If cumulative is TRUE, LOGNORM.DIST returns the cumulative distribution function; if FALSE, it returns the probability density function.
  * @returns
  */
-LOGNORM.DIST = (x, mean, standard_dev, cumulative) => {
+LOGNORM.DIST = function (x, mean, standard_dev, cumulative) {
+  if (arguments.length < 4) {
+    return error.na
+  }
+
   x = utils.parseNumber(x)
   mean = utils.parseNumber(mean)
   standard_dev = utils.parseNumber(standard_dev)
+  cumulative = utils.parseBool(cumulative ?? false)
 
-  if (utils.anyIsError(x, mean, standard_dev)) {
-    return error.value
+  const invalid = utils.anyError(x, mean, standard_dev, cumulative)
+  if (invalid) {
+    return invalid
   }
 
-  return cumulative ? jStat.lognormal.cdf(x, mean, standard_dev) : jStat.lognormal.pdf(x, mean, standard_dev)
+  if (x <= 0 || standard_dev <= 0) {
+    return error.num
+  }
+
+  const z = (Math.log(x) - mean) / standard_dev
+
+  return cumulative ? normalCdf(z) : normalDensity(z) / (x * standard_dev)
 }
 
 /**
@@ -1666,16 +1925,14 @@ LOGNORM.DIST = (x, mean, standard_dev, cumulative) => {
  * @param {*} standard_dev The standard deviation of ln(x).
  * @returns
  */
-LOGNORM.INV = (probability, mean, standard_dev) => {
-  probability = utils.parseNumber(probability)
-  mean = utils.parseNumber(mean)
-  standard_dev = utils.parseNumber(standard_dev)
-
-  if (utils.anyIsError(probability, mean, standard_dev)) {
-    return error.value
+LOGNORM.INV = function (probability, mean, standard_dev) {
+  if (arguments.length < 3) {
+    return error.na
   }
 
-  return jStat.lognormal.inv(probability, mean, standard_dev)
+  const logarithm = NORM.INV(probability, mean, standard_dev)
+
+  return logarithm instanceof Error ? logarithm : finiteOrNum(Math.exp(logarithm))
 }
 
 /**
@@ -1892,18 +2149,31 @@ export const NEGBINOM = {}
  * @param {*} cumulative A logical value that determines the form of the function. If cumulative is TRUE, NEGBINOM.DIST returns the cumulative distribution function; if FALSE, it returns the probability density function.
  * @returns
  */
-NEGBINOM.DIST = (number_f, number_s, probability_s, cumulative) => {
-  number_f = utils.parseNumber(number_f)
-  number_s = utils.parseNumber(number_s)
-  probability_s = utils.parseNumber(probability_s)
-
-  if (utils.anyIsError(number_f, number_s, probability_s)) {
-    return error.value
+NEGBINOM.DIST = function (number_f, number_s, probability_s, cumulative) {
+  if (arguments.length < 4) {
+    return error.na
   }
 
-  return cumulative
-    ? jStat.negbin.cdf(number_f, number_s, probability_s)
-    : jStat.negbin.pdf(number_f, number_s, probability_s)
+  number_f = utils.truncate(utils.parseNumber(number_f))
+  number_s = utils.truncate(utils.parseNumber(number_s))
+  probability_s = utils.parseNumber(probability_s)
+  cumulative = utils.parseBool(cumulative ?? false)
+
+  const invalid = utils.anyError(number_f, number_s, probability_s, cumulative)
+  if (invalid) {
+    return invalid
+  }
+
+  if (number_f < 0 || number_s < 1 || probability_s < 0 || probability_s > 1) {
+    return error.num
+  }
+
+  return finiteOrNum(
+    cumulative
+      ? betaTails(probability_s, 1 - probability_s, number_s, number_f + 1).lower
+      : (number_s / (number_s + number_f)) *
+          binomialDensity(number_s, number_s + number_f, probability_s, 1 - probability_s)
+  )
 }
 
 export const NORM = {}
@@ -1919,21 +2189,28 @@ export const NORM = {}
  * @param {*} cumulative A logical value that determines the form of the function. If cumulative is TRUE, NORM.DIST returns the cumulative distribution function; if FALSE, it returns the probability density function.
  * @returns
  */
-NORM.DIST = (x, mean, standard_dev, cumulative) => {
+NORM.DIST = function (x, mean, standard_dev, cumulative) {
+  if (arguments.length < 4) {
+    return error.na
+  }
+
   x = utils.parseNumber(x)
   mean = utils.parseNumber(mean)
   standard_dev = utils.parseNumber(standard_dev)
+  cumulative = utils.parseBool(cumulative ?? false)
 
-  if (utils.anyIsError(x, mean, standard_dev)) {
-    return error.value
+  const invalid = utils.anyError(x, mean, standard_dev, cumulative)
+  if (invalid) {
+    return invalid
   }
 
   if (standard_dev <= 0) {
     return error.num
   }
 
-  // Return normal distribution computed by jStat [http://jstat.org]
-  return cumulative ? jStat.normal.cdf(x, mean, standard_dev) : jStat.normal.pdf(x, mean, standard_dev)
+  const z = (x - mean) / standard_dev
+
+  return cumulative ? normalCdf(z) : normalDensity(z) / standard_dev
 }
 
 /**
@@ -1946,16 +2223,25 @@ NORM.DIST = (x, mean, standard_dev, cumulative) => {
  * @param {*} standard_dev The standard deviation of the distribution.
  * @returns
  */
-NORM.INV = (probability, mean, standard_dev) => {
+NORM.INV = function (probability, mean, standard_dev) {
+  if (arguments.length < 3) {
+    return error.na
+  }
+
   probability = utils.parseNumber(probability)
   mean = utils.parseNumber(mean)
   standard_dev = utils.parseNumber(standard_dev)
 
-  if (utils.anyIsError(probability, mean, standard_dev)) {
-    return error.value
+  const invalid = utils.anyError(probability, mean, standard_dev)
+  if (invalid) {
+    return invalid
   }
 
-  return jStat.normal.inv(probability, mean, standard_dev)
+  if (probability <= 0 || probability >= 1 || standard_dev <= 0) {
+    return error.num
+  }
+
+  return mean + standard_dev * normalQuantile(probability)
 }
 
 NORM.S = {}
@@ -1969,14 +2255,20 @@ NORM.S = {}
  * @param {*} cumulative Cumulative is a logical value that determines the form of the function. If cumulative is TRUE, NORMS.DIST returns the cumulative distribution function; if FALSE, it returns the probability mass function.
  * @returns
  */
-NORM.S.DIST = (z, cumulative) => {
-  z = utils.parseNumber(z)
-
-  if (z instanceof Error) {
-    return error.value
+NORM.S.DIST = function (z, cumulative) {
+  if (arguments.length < 2) {
+    return error.na
   }
 
-  return cumulative ? jStat.normal.cdf(z, 0, 1) : jStat.normal.pdf(z, 0, 1)
+  z = utils.parseNumber(z)
+  cumulative = utils.parseBool(cumulative ?? false)
+
+  const invalid = utils.anyError(z, cumulative)
+  if (invalid) {
+    return invalid
+  }
+
+  return cumulative ? normalCdf(z) : normalDensity(z)
 }
 
 /**
@@ -1987,14 +2279,8 @@ NORM.S.DIST = (z, cumulative) => {
  * @param {*} probability A probability corresponding to the normal distribution.
  * @returns
  */
-NORM.S.INV = (probability) => {
-  probability = utils.parseNumber(probability)
-
-  if (probability instanceof Error) {
-    return error.value
-  }
-
-  return jStat.normal.inv(probability, 0, 1)
+NORM.S.INV = function (probability) {
+  return arguments.length < 1 ? error.na : NORM.INV(probability, 0, 1)
 }
 
 /**
@@ -2236,13 +2522,18 @@ export function PERMUTATIONA(number, number_chosen) {
  * @returns
  */
 export function PHI(x) {
-  x = utils.parseNumber(x)
-
-  if (x instanceof Error) {
-    return error.value
+  if (arguments.length < 1) {
+    return error.na
   }
 
-  return Math.exp(-0.5 * x * x) / SQRT2PI
+  x = utils.parseNumber(x)
+
+  const invalid = utils.anyError(x)
+  if (invalid) {
+    return invalid
+  }
+
+  return normalDensity(x)
 }
 
 export const POISSON = {}
@@ -2257,15 +2548,25 @@ export const POISSON = {}
  * @param {*} cumulative A logical value that determines the form of the probability distribution returned. If cumulative is TRUE, POISSON.DIST returns the cumulative Poisson probability that the number of random events occurring will be between zero and x inclusive; if FALSE, it returns the Poisson probability mass function that the number of events occurring will be exactly x.
  * @returns
  */
-POISSON.DIST = (x, mean, cumulative) => {
-  x = utils.parseNumber(x)
-  mean = utils.parseNumber(mean)
-
-  if (utils.anyIsError(x, mean)) {
-    return error.value
+POISSON.DIST = function (x, mean, cumulative) {
+  if (arguments.length < 3) {
+    return error.na
   }
 
-  return cumulative ? jStat.poisson.cdf(x, mean) : jStat.poisson.pdf(x, mean)
+  x = utils.truncate(utils.parseNumber(x))
+  mean = utils.parseNumber(mean)
+  cumulative = utils.parseBool(cumulative ?? false)
+
+  const invalid = utils.anyError(x, mean, cumulative)
+  if (invalid) {
+    return invalid
+  }
+
+  if (x < 0 || mean < 0) {
+    return error.num
+  }
+
+  return cumulative ? gammaTails(x + 1, mean).upper : poissonDensity(x, mean)
 }
 
 /**
@@ -2736,12 +3037,25 @@ export function STEYX(known_y, known_x) {
  * @param {*} cumulative A logical value that determines the form of the function. If cumulative is TRUE, T.DIST returns the cumulative distribution function; if FALSE, it returns the probability density function.
  * @returns
  */
-T.DIST = (x, deg_freedom, cumulative) => {
-  if (cumulative !== 1 && cumulative !== 2) {
+T.DIST = function (x, deg_freedom, cumulative) {
+  if (arguments.length < 3) {
+    return error.na
+  }
+
+  x = utils.parseNumber(x)
+  deg_freedom = utils.truncate(utils.parseNumber(deg_freedom))
+  cumulative = utils.parseBool(cumulative ?? false)
+
+  const invalid = utils.anyError(x, deg_freedom, cumulative)
+  if (invalid) {
+    return invalid
+  }
+
+  if (deg_freedom < 1) {
     return error.num
   }
 
-  return cumulative === 1 ? T.DIST.RT(x, deg_freedom) : T.DIST['2T'](x, deg_freedom)
+  return finiteOrNum(cumulative ? tUpper(-x, deg_freedom) : tDensity(x, deg_freedom))
 }
 
 /**
@@ -2754,19 +3068,23 @@ T.DIST = (x, deg_freedom, cumulative) => {
  * @returns
  */
 T.DIST['2T'] = function (x, deg_freedom) {
-  if (arguments.length !== 2) {
+  if (arguments.length < 2) {
     return error.na
+  }
+
+  x = utils.parseNumber(x)
+  deg_freedom = utils.truncate(utils.parseNumber(deg_freedom))
+
+  const invalid = utils.anyError(x, deg_freedom)
+  if (invalid) {
+    return invalid
   }
 
   if (x < 0 || deg_freedom < 1) {
     return error.num
   }
 
-  if (typeof x !== 'number' || typeof deg_freedom !== 'number') {
-    return error.value
-  }
-
-  return (1 - jStat.studentt.cdf(x, deg_freedom)) * 2
+  return finiteOrNum(2 * tUpper(x, deg_freedom))
 }
 
 /**
@@ -2779,19 +3097,23 @@ T.DIST['2T'] = function (x, deg_freedom) {
  * @returns
  */
 T.DIST.RT = function (x, deg_freedom) {
-  if (arguments.length !== 2) {
+  if (arguments.length < 2) {
     return error.na
   }
 
-  if (x < 0 || deg_freedom < 1) {
+  x = utils.parseNumber(x)
+  deg_freedom = utils.truncate(utils.parseNumber(deg_freedom))
+
+  const invalid = utils.anyError(x, deg_freedom)
+  if (invalid) {
+    return invalid
+  }
+
+  if (deg_freedom < 1) {
     return error.num
   }
 
-  if (typeof x !== 'number' || typeof deg_freedom !== 'number') {
-    return error.value
-  }
-
-  return 1 - jStat.studentt.cdf(x, deg_freedom)
+  return finiteOrNum(tUpper(x, deg_freedom))
 }
 
 /**
@@ -2803,15 +3125,24 @@ T.DIST.RT = function (x, deg_freedom) {
  * @param {*} deg_freedom The number of degrees of freedom with which to characterize the distribution.
  * @returns
  */
-T.INV = (probability, deg_freedom) => {
-  probability = utils.parseNumber(probability)
-  deg_freedom = utils.parseNumber(deg_freedom)
-
-  if (utils.anyIsError(probability, deg_freedom)) {
-    return error.value
+T.INV = function (probability, deg_freedom) {
+  if (arguments.length < 2) {
+    return error.na
   }
 
-  return jStat.studentt.inv(probability, deg_freedom)
+  probability = utils.parseNumber(probability)
+  deg_freedom = utils.truncate(utils.parseNumber(deg_freedom))
+
+  const invalid = utils.anyError(probability, deg_freedom)
+  if (invalid) {
+    return invalid
+  }
+
+  if (probability <= 0 || probability >= 1 || deg_freedom < 1) {
+    return error.num
+  }
+
+  return finiteOrNum(-tUpperInverse(probability, deg_freedom))
 }
 
 /**
@@ -2823,19 +3154,24 @@ T.INV = (probability, deg_freedom) => {
  * @param {*} deg_freedom The number of degrees of freedom with which to characterize the distribution.
  * @returns
  */
-T.INV['2T'] = (probability, deg_freedom) => {
+T.INV['2T'] = function (probability, deg_freedom) {
+  if (arguments.length < 2) {
+    return error.na
+  }
+
   probability = utils.parseNumber(probability)
-  deg_freedom = utils.parseNumber(deg_freedom)
+  deg_freedom = utils.truncate(utils.parseNumber(deg_freedom))
+
+  const invalid = utils.anyError(probability, deg_freedom)
+  if (invalid) {
+    return invalid
+  }
 
   if (probability <= 0 || probability > 1 || deg_freedom < 1) {
     return error.num
   }
 
-  if (utils.anyIsError(probability, deg_freedom)) {
-    return error.value
-  }
-
-  return Math.abs(jStat.studentt.inv(probability / 2, deg_freedom))
+  return finiteOrNum(tUpperInverse(probability / 2, deg_freedom))
 }
 
 // The algorithm can be found here:
@@ -2849,35 +3185,72 @@ T.INV['2T'] = (probability, deg_freedom) => {
  * @param {*} array2 The second data set.
  * @returns
  */
-T.TEST = (array1, array2) => {
-  array1 = utils.parseNumberArray(utils.flatten(array1))
-  array2 = utils.parseNumberArray(utils.flatten(array2))
-
-  if (utils.anyIsError(array1, array2)) {
-    return error.value
+T.TEST = function (array1, array2, tails, type) {
+  if (arguments.length < 4) {
+    return error.na
   }
 
-  const mean_x = jStat.mean(array1)
-  const mean_y = jStat.mean(array2)
+  tails = utils.truncate(utils.parseNumber(tails))
+  type = utils.truncate(utils.parseNumber(type))
 
-  let s_x = 0
-  let s_y = 0
-  let i
-
-  for (i = 0; i < array1.length; i++) {
-    s_x += Math.pow(array1[i] - mean_x, 2)
+  const invalid = utils.anyError(tails, type)
+  if (invalid) {
+    return invalid
   }
 
-  for (i = 0; i < array2.length; i++) {
-    s_y += Math.pow(array2[i] - mean_y, 2)
+  if ((tails !== 1 && tails !== 2) || type < 1 || type > 3) {
+    return error.num
   }
 
-  s_x = s_x / (array1.length - 1)
-  s_y = s_y / (array2.length - 1)
+  let t, deg_freedom
 
-  const t = Math.abs(mean_x - mean_y) / Math.sqrt(s_x / array1.length + s_y / array2.length)
+  if (type === 1) {
+    const pairs = numberPairs(array1, array2)
 
-  return T.DIST['2T'](t, array1.length + array2.length - 2)
+    if (pairs instanceof Error) {
+      return pairs
+    }
+
+    const differences = pairs.map(([first, second]) => first - second)
+    const n = differences.length
+
+    if (n < 2) {
+      return error.div0
+    }
+
+    t = meanOf(differences) / Math.sqrt(sampleVariance(differences) / n)
+    deg_freedom = n - 1
+  } else {
+    array1 = utils.numbersIn(array1)
+    array2 = utils.numbersIn(array2)
+
+    const invalid = utils.anyError(array1, array2)
+    if (invalid) {
+      return invalid
+    }
+
+    const n1 = array1.length
+    const n2 = array2.length
+
+    if (n1 < 2 || n2 < 2) {
+      return error.div0
+    }
+
+    const share1 = sampleVariance(array1) / n1
+    const share2 = sampleVariance(array2) / n2
+    let variance = share1 + share2
+
+    if (type === 2) {
+      deg_freedom = n1 + n2 - 2
+      variance = (((n1 - 1) * n1 * share1 + (n2 - 1) * n2 * share2) / deg_freedom) * (1 / n1 + 1 / n2)
+    } else {
+      deg_freedom = (variance * variance) / ((share1 * share1) / (n1 - 1) + (share2 * share2) / (n2 - 1))
+    }
+
+    t = (meanOf(array1) - meanOf(array2)) / Math.sqrt(variance)
+  }
+
+  return Number.isFinite(t) ? finiteOrNum(tails * tUpper(Math.abs(t), deg_freedom)) : error.div0
 }
 
 // Re-export T with statistical methods
@@ -3093,18 +3466,30 @@ export const WEIBULL = {}
  * @param {*} cumulative Determines the form of the function.
  * @returns
  */
-WEIBULL.DIST = (x, alpha, beta, cumulative) => {
+WEIBULL.DIST = function (x, alpha, beta, cumulative) {
+  if (arguments.length < 4) {
+    return error.na
+  }
+
   x = utils.parseNumber(x)
   alpha = utils.parseNumber(alpha)
   beta = utils.parseNumber(beta)
+  cumulative = utils.parseBool(cumulative ?? false)
 
-  if (utils.anyIsError(x, alpha, beta)) {
-    return error.value
+  const invalid = utils.anyError(x, alpha, beta, cumulative)
+  if (invalid) {
+    return invalid
   }
 
+  if (x < 0 || alpha <= 0 || beta <= 0) {
+    return error.num
+  }
+
+  const power = Math.pow(x / beta, alpha)
+
   return cumulative
-    ? 1 - Math.exp(-Math.pow(x / beta, alpha))
-    : (Math.pow(x, alpha - 1) * Math.exp(-Math.pow(x / beta, alpha)) * alpha) / Math.pow(beta, alpha)
+    ? -Math.expm1(-power)
+    : finiteOrNum((alpha / beta) * Math.pow(x / beta, alpha - 1) * Math.exp(-power))
 }
 
 export const Z = {}
@@ -3119,17 +3504,35 @@ export const Z = {}
  * @param {*} [sigma] Optional. The population (known) standard deviation. If omitted, the sample standard deviation is used.
  * @returns
  */
-Z.TEST = (array, x, sigma) => {
-  array = utils.parseNumberArray(utils.flatten(array))
-  x = utils.parseNumber(x)
-
-  if (utils.anyIsError(array, x)) {
-    return error.value
+Z.TEST = function (array, x, sigma) {
+  if (arguments.length < 2) {
+    return error.na
   }
 
-  sigma = sigma || STDEV.S(array)
+  array = utils.numbersIn(array)
+  x = utils.parseNumber(x)
+  sigma = sigma === undefined ? sigma : utils.parseNumber(sigma)
+
+  const invalid = utils.anyError(array, x, sigma)
+  if (invalid) {
+    return invalid
+  }
 
   const n = array.length
 
-  return 1 - NORM.S.DIST((AVERAGE(array) - x) / (sigma / Math.sqrt(n)), true)
+  if (n === 0) {
+    return error.na
+  }
+
+  if (sigma < 0) {
+    return error.num
+  }
+
+  sigma = sigma === undefined && n > 1 ? Math.sqrt(sampleVariance(array)) : sigma
+
+  if (!sigma) {
+    return error.div0
+  }
+
+  return normalCdf((x - meanOf(array)) / (sigma / Math.sqrt(n)))
 }

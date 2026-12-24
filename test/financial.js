@@ -378,9 +378,72 @@ describe('Financial', () => {
     expect(financial.DB(1000000, 100000, 6, -1, 6)).to.equal(error.num)
     expect(financial.DB(1000000, 100000, 6, 1, -1)).to.equal(error.num)
     expect(financial.DB(1000000, 100000, 6, 1, 13)).to.equal(error.num)
-    expect(financial.DB(1000000, 100000, 6, 7, 6)).to.equal(error.num)
+    expect(financial.DB(1000000, 100000, 6, 8, 6)).to.equal(error.num)
     expect(financial.DB(1000000, 1000000, 6, 1, 6)).to.equal(0)
-    expect(financial.DB(100000, 1000000, 6, 1, 6)).to.equal(0)
+    expect(financial.DB(100000, 1000000, 6, 1, 6)).to.approximately(-23400, 1e-9)
+  })
+
+  it('DB truncates the period and the month and charges a year more after a short first one', () => {
+    expect(financial.DB(1000000, 100000, 6, 1, 7)).to.approximately(186083.3333333333, 1e-9)
+    expect(financial.DB(1000000, 100000, 6, 7, 7)).to.approximately(15845.098473848071, 1e-9)
+    expect(financial.DB(1000000, 100000, 6, 7, 12)).to.equal(error.num)
+    expect(financial.DB(1000, 100, 10, 2, 2.5)).to.equal(financial.DB(1000, 100, 10, 2, 2))
+    expect(financial.DB(1000, 100, 10, 0)).to.equal(error.num)
+    expect(financial.DB(9e307, 100, 10, 1) / 9e307).to.approximately(1, 1e-9)
+    expect(financial.DB(1e9, 1, 1e12, 1e12)).to.equal(0)
+    expect(financial.DB(error.na, 1, 10, 1)).to.equal(error.na)
+  })
+
+  it('VDB', () => {
+    // the examples of Microsoft's documentation
+    expect(financial.VDB(2400, 300, 3650, 0, 1)).to.approximately(1.32, 5e-3)
+    expect(financial.VDB(2400, 300, 120, 0, 1)).to.approximately(40, 1e-9)
+    expect(financial.VDB(2400, 300, 10, 0, 1)).to.approximately(480, 1e-9)
+    expect(financial.VDB(2400, 300, 120, 6, 18)).to.approximately(396.31, 5e-3)
+    expect(financial.VDB(2400, 300, 120, 6, 18, 1.5)).to.approximately(311.81, 5e-3)
+    expect(financial.VDB(2400, 300, 10, 0, 0.875, 1.5)).to.approximately(315, 1e-9)
+    // the whole life takes the cost down to the salvage value, unless it stays with the declining balance
+    expect(financial.VDB(10000, 100, 10, 0, 10)).to.approximately(9900, 1e-9)
+    expect(financial.VDB(10000, 100, 10, 0, 10, 2, true)).to.approximately(10000 * (1 - 0.8 ** 10), 1e-9)
+    expect(financial.VDB(2400, 300, 10, 2.5, 2.5)).to.equal(0)
+    expect(financial.VDB(2400, 300, 10, 5, 4)).to.equal(error.num)
+    expect(financial.VDB(2400, 300, 10, 0, 11)).to.equal(error.num)
+    expect(financial.VDB('x', 300, 10, 0, 1)).to.equal(error.value)
+  })
+
+  // Results of Excel 16. The asset is bought on 2008-08-19, the first period ends on 2008-12-31.
+  it('AMORLINC and AMORDEGRC', () => {
+    expect(financial.AMORLINC(2400, 39679, 39813, 300, 1, 0.15, 1)).to.approximately(360, 1e-9)
+    expect(financial.AMORDEGRC(2400, 39679, 39813, 300, 1, 0.15, 1)).to.equal(776)
+    // bought on the last day of the first period: a whole period
+    expect(financial.AMORLINC(2400, 39813, 39813, 300, 0, 0.15)).to.approximately(360, 1e-9)
+    expect(financial.AMORDEGRC(2400, 39813, 39813, 300, 0, 0.15)).to.equal(900)
+    // no more than the cost less the salvage value
+    expect(financial.AMORLINC(2400, 39679, 39813, 2400, 0, 0.15)).to.equal(0)
+    expect(financial.AMORDEGRC(2400, 39679, 39813, 2399.5, 0, 0.15)).to.equal(1)
+    // bought on 29 February 2020
+    expect(financial.AMORLINC(5000, 43890, 44196, 500, 0, 0.2, 3)).to.approximately(307000 / 365, 1e-9)
+    // coefficients of 1.5 up to a life of 4 years, 2 up to 6, then 2.5
+    expect(financial.AMORDEGRC(1000000, 40000, 40000, 0, 0, 1 / 2)).to.equal(error.num)
+    expect(financial.AMORDEGRC(1000000, 40000, 40000, 0, 0, 1 / 4)).to.equal(375000)
+    expect(financial.AMORDEGRC(1000000, 40000, 40000, 0, 0, 1 / 6)).to.equal(333333)
+    expect(financial.AMORDEGRC(1000000, 40000, 40000, 0, 0, 1 / 7)).to.equal(357143)
+    // half of the book value in the last but one period, nothing after the last
+    expect(financial.AMORDEGRC(10000, 40000, 40100, 500, 2, 1 / 4)).to.equal(2806)
+    expect(financial.AMORDEGRC(10000, 40000, 40100, 500, 2, 1 / 3)).to.equal(4320)
+    expect(financial.AMORDEGRC(10000, 40000, 40100, 0, 3, 1 / 3)).to.equal(0)
+    expect(financial.AMORDEGRC(2400, 39679, 39813, 300, 1, 0.15, true)).to.equal(error.value)
+    expect(financial.AMORLINC(2400, 39679, 39813, 300, undefined, 0.15)).to.equal(error.na)
+    expect(financial.AMORLINC(2400, 39679, 39813, 300, 1, 0.15, 2)).to.equal(error.num)
+  })
+
+  it('depreciation does not count through the periods of an absurd life', () => {
+    const started = Date.now()
+    expect(financial.VDB(1e9, 1, 1e12, 0, 1e11)).to.equal(error.num)
+    expect(financial.VDB(1e9, 1, 1e12, 5e10, 1e11, 2, true)).to.equal(error.num)
+    expect(financial.AMORDEGRC(1e9, 39679, 39813, 0, 1e12, 1e-7, 1)).to.equal(0)
+    expect(financial.AMORDEGRC(1e300, 39679, 39813, 0, 1e12, 1e-13, 1)).to.equal(error.num)
+    expect(Date.now() - started).to.be.below(5000)
   })
 
   it('DDB', () => {

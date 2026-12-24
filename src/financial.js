@@ -133,6 +133,88 @@ function treasuryBillDays(settlement, maturity, amount) {
   return maturity - settlement
 }
 
+// Depreciation methods that go through the periods take no more of them than this
+const MAX_PERIODS = 1000000
+
+// Double-declining balance of one period, down to the salvage value
+function decliningBalance(cost, salvage, life, period, factor) {
+  const rate = Math.min(factor / life, 1)
+  const before = rate < 1 ? cost * Math.pow(1 - rate, period - 1) : period === 1 ? cost : 0
+  const after = cost * Math.pow(1 - rate, period)
+
+  return Math.max(before - Math.max(after, salvage), 0)
+}
+
+// Declining balance over the first `periods`, going over to the straight line of `linearLife` once that is greater
+function switchingBalance(cost, salvage, life, linearLife, periods, factor) {
+  let total = 0
+  let remaining = cost - salvage
+
+  for (let i = 1; i <= periods; i++) {
+    const declining = decliningBalance(cost, salvage, life, i, factor)
+    const linear = remaining / (linearLife - (i - 1))
+
+    if (linear > declining) {
+      return total + linear * (periods - i + 1)
+    }
+
+    total += declining
+    remaining -= declining
+  }
+
+  return total
+}
+
+function isNearlyEqual(a, b) {
+  return Math.abs(a - b) < 1e-12 * Math.max(1, Math.abs(a))
+}
+
+function toPrecision15(number) {
+  return Number(number.toPrecision(15))
+}
+
+// Rounded to a whole number after cleaning to 15 digits
+function roundHalfUp(number) {
+  const clean = Math.abs(toPrecision15(number))
+
+  return Math.sign(number) * (clean < 1e15 ? Math.floor(clean + 0.5) : clean)
+}
+
+// Checked arguments of AMORLINC and AMORDEGRC
+function depreciatedAsset(cost, purchased, firstPeriod, salvage, period, rate, basis) {
+  cost = requiredNumber(cost)
+  purchased = requiredDate(purchased)
+  firstPeriod = requiredDate(firstPeriod)
+  salvage = requiredNumber(salvage)
+  period = requiredNumber(period)
+  rate = requiredNumber(rate)
+  basis = parseBasis(basis)
+
+  const invalid = utils.anyError(cost, purchased, firstPeriod, salvage, period, rate, basis)
+  if (invalid) {
+    return invalid
+  }
+
+  if (cost <= 0 || salvage < 0 || salvage > cost || period < 0 || rate <= 0 || basis === 2 || purchased > firstPeriod) {
+    return error.num
+  }
+
+  // Bought on 29 February, an asset is counted from the 28th
+  const [, month, day] = dateFromSerial(purchased)
+  const isLeapDay = (basis === 1 || basis === 3) && month === 2 && day === 29
+  // Bought on the last day of the first period, it is charged a whole period
+  const years = yearFraction(isLeapDay ? purchased - 1 : purchased, firstPeriod, basis) || 1
+
+  return { cost, salvage, period, rate, years }
+}
+
+// Depreciation of the first period: at most what there is to depreciate
+function firstDepreciation({ cost, salvage, years }, rate) {
+  const charge = years * rate * cost
+
+  return Math.min(charge === Infinity ? rate * cost : charge, cost - salvage)
+}
+
 // Numbers of an array of cash flows, in their order: texts, logical values and empty cells are left out
 function cashFlows(values) {
   const flows = [values].flat(Infinity)
@@ -282,6 +364,106 @@ export function ACCRINTM(issue, settlement, rate, par, basis) {
   }
 
   return par * rate * yearFraction(issue, settlement, basis)
+}
+
+/**
+ * Returns the depreciation for each accounting period by using a depreciation coefficient.
+ *
+ * Category: Financial
+ *
+ * @param {*} cost The cost of the asset.
+ * @param {*} purchased The date of the purchase of the asset.
+ * @param {*} first_period The date of the end of the first period.
+ * @param {*} salvage The salvage value at the end of the life of the asset.
+ * @param {*} period The period.
+ * @param {*} rate The rate of depreciation.
+ * @param {*} [basis] Optional. The type of day count basis to use, which cannot be 2.
+ * @returns
+ */
+export function AMORDEGRC(cost, purchased, first_period, salvage, period, rate, basis) {
+  const asset = depreciatedAsset(cost, purchased, first_period, salvage, period, rate, basis)
+
+  if (asset instanceof Error) {
+    return asset
+  }
+
+  const life = toPrecision15(1 / asset.rate)
+
+  // Return error for a life that has no coefficient
+  if (life <= 2) {
+    return error.num
+  }
+
+  const degressive = asset.rate * (life <= 4 ? 1.5 : life <= 6 ? 2 : 2.5)
+  let charge = roundHalfUp(firstDepreciation(asset, degressive))
+
+  if (asset.period === 0) {
+    return charge
+  }
+
+  // The rate grows to 50% in the last but one period, and the last one takes nothing more
+  const last = Math.ceil(life) - 1
+  const wanted = Math.trunc(asset.period)
+
+  if (wanted < 1 || wanted > last) {
+    return 0
+  }
+
+  if (wanted > MAX_PERIODS) {
+    return error.num
+  }
+
+  let bookValue = asset.cost - charge
+
+  for (let i = 1; i <= wanted; i++) {
+    if (bookValue < asset.salvage || charge === 0) {
+      return 0
+    }
+
+    if (i < last) {
+      charge = roundHalfUp(bookValue * (i === last - 1 ? 0.5 : degressive))
+      bookValue -= charge
+    }
+  }
+
+  return charge
+}
+
+/**
+ * Returns the depreciation for each accounting period.
+ *
+ * Category: Financial
+ *
+ * @param {*} cost The cost of the asset.
+ * @param {*} purchased The date of the purchase of the asset.
+ * @param {*} first_period The date of the end of the first period.
+ * @param {*} salvage The salvage value at the end of the life of the asset.
+ * @param {*} period The period.
+ * @param {*} rate The rate of depreciation.
+ * @param {*} [basis] Optional. The type of day count basis to use, which cannot be 2.
+ * @returns
+ */
+export function AMORLINC(cost, purchased, first_period, salvage, period, rate, basis) {
+  const asset = depreciatedAsset(cost, purchased, first_period, salvage, period, rate, basis)
+
+  if (asset instanceof Error) {
+    return asset
+  }
+
+  const first = firstDepreciation(asset, asset.rate)
+  const regular = asset.cost * asset.rate
+  const left = asset.cost - asset.salvage - first
+  const regularPeriods = Math.floor(left / regular)
+
+  if (asset.period === 0) {
+    return first
+  }
+
+  if (asset.period <= regularPeriods) {
+    return regular
+  }
+
+  return asset.period === regularPeriods + 1 ? left - regular * regularPeriods : 0
 }
 
 /**
@@ -512,66 +694,44 @@ export function CUMPRINC(rate, nper, pv, start_period, end, type) {
  * @returns
  */
 export function DB(cost, salvage, life, period, month) {
-  // Initialize month
-  month = month === undefined ? 12 : month
-
   cost = utils.parseNumber(cost)
   salvage = utils.parseNumber(salvage)
   life = utils.parseNumber(life)
   period = utils.parseNumber(period)
-  month = utils.parseNumber(month)
+  month = month === undefined ? 12 : utils.parseNumber(month)
 
-  if (utils.anyIsError(cost, salvage, life, period, month)) {
-    return error.value
+  const invalid = utils.anyError(cost, salvage, life, period, month)
+  if (invalid) {
+    return invalid
   }
 
-  // Return error if any of the parameters is negative
-  if (cost < 0 || salvage < 0 || life < 0 || period < 0) {
+  period = Math.trunc(period)
+  month = Math.trunc(month)
+
+  if (cost < 0 || salvage < 0 || life <= 0 || month < 1 || month > 12) {
     return error.num
   }
 
-  // Return error if month is not an integer between 1 and 12
-  if ([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].indexOf(month) === -1) {
+  // A first year of less than 12 months leaves the rest of them to one more year
+  if (period < 1 || period > life + (month === 12 ? 0 : 1)) {
     return error.num
   }
 
-  // Return error if period is greater than life
-  if (period > life) {
-    return error.num
-  }
-
-  // Return 0 (zero) if salvage is greater than or equal to cost
-  if (salvage >= cost) {
+  if (cost === 0) {
     return 0
   }
 
   // Rate is rounded to three decimals places
-  const rate = (1 - Math.pow(salvage / cost, 1 / life)).toFixed(3)
+  const rate = Math.round((1 - Math.pow(salvage / cost, 1 / life)) * 1000) / 1000
+  const first = cost * rate * (month / 12)
 
-  // Compute initial depreciation
-  const initial = (cost * rate * month) / 12
-
-  // Compute total depreciation
-  let total = initial
-  let current = 0
-  const ceiling = period === life ? life - 1 : period
-
-  for (let i = 2; i <= ceiling; i++) {
-    current = (cost - total) * rate
-    total += current
-  }
-
-  // Depreciation for the first and last periods are special cases
   if (period === 1) {
-    // First period
-    return initial
-  } else if (period === life) {
-    // Last period
-
-    return (cost - total) * rate
-  } else {
-    return current
+    return first
   }
+
+  const depreciation = (cost - first) * Math.pow(1 - rate, period - 2) * rate
+
+  return period === Math.floor(life) + 1 ? (depreciation * (12 - month)) / 12 : depreciation
 }
 
 /**
@@ -2074,6 +2234,84 @@ export function TBILLYIELD(settlement, maturity, pr) {
   pr = utils.parseNumber(pr)
 
   return ((100 - pr) / pr) * (360 / days)
+}
+
+/**
+ * Returns the depreciation of an asset for a specified or partial period by using a declining balance method.
+ *
+ * Category: Financial
+ *
+ * @param {*} cost The initial cost of the asset.
+ * @param {*} salvage The value at the end of the depreciation (sometimes called the salvage value of the asset).
+ * @param {*} life The number of periods over which the asset is depreciated (sometimes called the useful life of the asset).
+ * @param {*} start_period The starting period for which you want to calculate the depreciation. It must use the same units as life.
+ * @param {*} end_period The ending period for which you want to calculate the depreciation. It must use the same units as life.
+ * @param {*} [factor] Optional. The rate at which the balance declines. If factor is omitted, it is assumed to be 2 (the double-declining balance method).
+ * @param {*} [no_switch] Optional. Whether to stay with the declining balance when the straight-line depreciation is greater. If omitted, it is FALSE.
+ * @returns
+ */
+export function VDB(cost, salvage, life, start_period, end_period, factor, no_switch) {
+  cost = utils.parseNumber(cost)
+  salvage = utils.parseNumber(salvage)
+  life = utils.parseNumber(life)
+  start_period = utils.parseNumber(start_period)
+  end_period = utils.parseNumber(end_period)
+  factor = factor === undefined ? 2 : utils.parseNumber(factor)
+  no_switch = utils.parseBool(no_switch ?? false)
+
+  const invalid = utils.anyError(cost, salvage, life, start_period, end_period, factor, no_switch)
+  if (invalid) {
+    return invalid
+  }
+
+  if (cost < 0 || salvage < 0 || life <= 0 || factor <= 0) {
+    return error.num
+  }
+
+  if (start_period < 0 || end_period < start_period || end_period > life || end_period > MAX_PERIODS) {
+    return error.num
+  }
+
+  const first = Math.floor(start_period)
+  const last = Math.ceil(end_period)
+
+  if (no_switch) {
+    let total = 0
+
+    for (let i = first + 1; i <= last; i++) {
+      let share = 1
+
+      if (i === first + 1) {
+        share = Math.min(end_period, first + 1) - start_period
+      } else if (i === last) {
+        share = end_period + 1 - last
+      }
+
+      total += share * decliningBalance(cost, salvage, life, i, factor)
+    }
+
+    return total
+  }
+
+  // Depreciation of the whole periods from `from` to `to`, starting with the value left at `from`
+  const between = (from, to) => {
+    const value = cost - switchingBalance(cost, salvage, life, life, from, factor)
+
+    return switchingBalance(value, salvage, life, life - from, to - from, factor)
+  }
+
+  // Parts of the first and the last period outside the range
+  let outside = 0
+
+  if (!isNearlyEqual(start_period, first)) {
+    outside += (start_period - first) * between(first, first + 1)
+  }
+
+  if (!isNearlyEqual(end_period, last)) {
+    outside += (last - end_period) * between(last - 1, last)
+  }
+
+  return between(first, last) - outside
 }
 
 /**

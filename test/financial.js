@@ -769,7 +769,7 @@ describe('Financial', () => {
   it('NPV ignores nonnumeric cash flows', () => {
     const expected = 25.6198347107438
 
-    for (const value of ['30', true, false, 'label', null, undefined, '', error.value]) {
+    for (const value of ['30', true, false, 'label', null, '', error.value]) {
       expect(financial.NPV(0.1, [10, value, 20])).to.approximately(expected, 1e-9)
     }
 
@@ -864,13 +864,13 @@ describe('Financial', () => {
     expect(financial.PV('invalid', 2 * 12, 1000, 10000, 1)).to.equal(error.value)
   })
 
-  it('RATE returns a numeric error when it does not converge', () => {
+  it('RATE finds small rates and returns a numeric error when it does not converge', () => {
     // a loan paid weekly for 30 years, at 6.5 %
     const weekly = financial.PMT(0.065 / 52, 1560, 300000)
-    expect(financial.RATE(1560, weekly, 300000)).to.equal(error.num)
-    expect(financial.RATE(1560, weekly, 300000, 0, 0, 0.002)).to.approximately(0.065 / 52, 1e-12)
+    expect(financial.RATE(1560, weekly, 300000)).to.approximately(0.065 / 52, 1e-8)
+    expect(financial.RATE(1560, weekly, 300000, 0, 0, 0.002)).to.approximately(0.065 / 52, 1e-8)
     expect(financial.RATE(12, -1, 100, 0, 0, 1e100)).to.equal(error.num)
-    expect(financial.RATE(360, financial.PMT(0.065 / 12, 360, 300000), 300000)).to.approximately(0.065 / 12, 1e-12)
+    expect(financial.RATE(360, financial.PMT(0.065 / 12, 360, 300000), 300000)).to.approximately(0.065 / 12, 1e-8)
   })
 
   it('RATE finds the positive rate when the first payment is due at once', () => {
@@ -891,6 +891,12 @@ describe('Financial', () => {
     expect(financial.RATE(4 * 12, -200, 8000)).to.approximately(0.007701472, 1e-9)
     expect(financial.RATE(37, -7200, -40000, 4477839, 0)).to.approximately(0.10646164, 1e-9)
     expect(financial.RATE(348, -(157119 / 12), 790000)).to.approximately(0.01651835816, 1e-9)
+    // digits recorded from Excel, which stops at a step below 1E-7
+    expect(financial.RATE(10, -100, 800)).to.approximately(0.042774978035587, 1e-14)
+    expect(financial.RATE(2.5, -100, 800)).to.approximately(-0.46096820184854626, 1e-14)
+    expect(financial.RATE(10, 0, 800)).to.approximately(-0.999998742518659, 1e-14)
+    expect(financial.RATE(255, -100, 800)).to.equal(error.num)
+    expect(financial.RATE(10, 1, 800)).to.equal(error.num)
   })
 
   it('RRI', () => {
@@ -944,18 +950,18 @@ describe('Financial', () => {
 
   // TODO: support for all browsers
   it('XIRR stays above -100% when the first Newton step overshoots', () => {
-    expect(financial.XIRR([-100, 40], [43831, 44561])).to.approximately(Math.sqrt(0.4) - 1, 1e-10)
-    expect(financial.XIRR([-100, 50], [43831, 44196])).to.approximately(-0.5, 1e-10)
-    expect(financial.XIRR([-100, 40], [43831, 44378])).to.approximately(0.4 ** (365 / 547) - 1, 1e-10)
+    expect(financial.XIRR([-100, 40], [43831, 44561])).to.approximately(Math.sqrt(0.4) - 1, 1e-8)
+    expect(financial.XIRR([-100, 50], [43831, 44196])).to.approximately(-0.5, 1e-8)
+    expect(financial.XIRR([-100, 40], [43831, 44378])).to.approximately(0.4 ** (365 / 547) - 1, 1e-8)
   })
 
   it('XIRR finds rates that are very large, very low or that the Newton method leaves', () => {
-    expect(financial.XIRR([-1, 4e21], [43831, 44196], 1) / 4e21).to.approximately(1, 1e-9)
+    expect(financial.XIRR([-1, 4e21], [43831, 44196], 1) / 4e21).to.approximately(1, 1e-8)
     expect(financial.XIRR([-1, 5e-9], [43831, 44196]) + 1).to.approximately(5e-9, 1e-14)
     const flows = [1, 1, -0.01]
     const rate = financial.XIRR(flows, [0, 365, 3650])
     expect(rate).to.approximately(-0.4298280286, 1e-9)
-    expect(1 + 1 / (1 + rate) - 0.01 / (1 + rate) ** 10).to.approximately(0, 1e-9)
+    expect(1 + 1 / (1 + rate) - 0.01 / (1 + rate) ** 10).to.approximately(0, 1e-7)
   })
 
   it('XIRR returns a numeric error when it has no valid root', () => {
@@ -972,6 +978,26 @@ describe('Financial', () => {
     values[0] = -values[0]
     expect(financial.XIRR(values, dates, 0.1)).to.equal(error.num)
     expect(financial.XIRR(values, dates, 'invalid')).to.equal(error.value)
+    // digits and errors recorded from Excel
+    const year = [0, 365]
+    expect(financial.XIRR([-1, 0.5], year, 0.5)).to.equal(-0.5000000074505806)
+    expect(financial.XIRR([-1, 0.5], year, 1)).to.equal(error.num)
+    expect(financial.XIRR([-1, 2.5, -1], [0, 365, 730])).to.equal(0.9999999880790711)
+    expect(financial.XIRR([-1, 2.5, -1], [0, 365, 730], -0.01)).to.equal(error.num)
+    expect(financial.XIRR([-1, 2], [1, 5], 1e20)).to.equal(2.944334225e27)
+    expect(financial.XIRR([-1, 2], [1, 5])).to.equal(error.num)
+    expect(financial.XIRR([1, 1, -0.01], [0, 365, 3650], 10)).to.approximately(-2.009208181872964, 1e-14)
+    expect(financial.XIRR([0, -1, 2], [1, 5, 20])).to.equal(2.9802322387695314e-9)
+    expect(financial.XIRR([1, 1.01, -0.01], [0, 365, 3650])).to.equal(2.9802322387695314e-9)
+    expect(financial.XIRR([-0.35, -0.61, 41.53], [16585, 15776, 19138], 0)).to.equal(0.5477865332031251)
+    // the order in which the arguments are checked
+    expect(financial.XIRR([-1, 'x'], [1, 2], -2)).to.equal(error.num)
+    expect(financial.XIRR([1, 'x'], [1, error.ref])).to.equal(error.ref)
+    expect(financial.XIRR([-1, 2, 3], [1, error.ref])).to.equal(error.num)
+    expect(financial.XIRR(-5, 1)).to.equal(error.na)
+    expect(financial.XIRR(-5, true)).to.equal(error.value)
+    expect(financial.XIRR(error.na, 1, -2)).to.equal(error.na)
+    expect(financial.XIRR(undefined, [1, 2])).to.equal(error.na)
   })
 
   it('XNPV', () => {
@@ -1152,5 +1178,130 @@ describe('Financial', () => {
       expect(price(false)).to.equal(error.value)
       expect(financial.ODDLPRICE(39485, 39614, undefined, 0.0375, 0.0405, 100, 2, 0)).to.equal(error.na)
     })
+  })
+
+  it('returns the errors of Excel for amounts near the end of the range', () => {
+    expect(financial.PMT(0.05, 10, 9e307)).to.equal(error.num)
+    expect(financial.PMT(0.05, 10, 1000, 9e307)).to.equal(error.num)
+    expect(financial.IPMT(0.05, 1, 10, 9e307)).to.equal(error.num)
+    expect(financial.PPMT(0.05, 1, 10, 9e307)).to.equal(error.num)
+    expect(financial.PPMT(9e307, 1, 10, 1000)).to.equal(0)
+    expect(financial.SYD(1000, 100, 9e307, 1)).to.equal(error.div0)
+    expect(financial.DDB(1000, 100, 10, 1, 9e307)).to.equal(error.num)
+    expect(financial.DDB(error.na, 100, 10, 1)).to.equal(error.na)
+    expect(financial.NPV(9e307, [-100, 50, 70])).to.equal(error.div0)
+  })
+
+  it('reads the arguments of EFFECT and NOMINAL in order', () => {
+    for (const fn of [financial.EFFECT, financial.NOMINAL]) {
+      expect(fn(undefined, 'x')).to.equal(error.na)
+      expect(fn(-1, undefined)).to.equal(error.na)
+      expect(fn(error.div0, true)).to.equal(error.div0)
+      expect(fn(true, 4)).to.equal(error.value)
+    }
+  })
+
+  it('AMORLINC and AMORDEGRC check the cost and the dates before the basis', () => {
+    for (const fn of [financial.AMORLINC, financial.AMORDEGRC]) {
+      expect(fn(-1, 39679, 39813, 300, 1, 0.15, 'x')).to.equal(error.num)
+      expect(fn(2400, 39813, 39679, 300, 1, 0.15, 'x')).to.equal(error.num)
+      expect(fn(2400, 39679, 39813, 300, 1, 0.15, 'x')).to.equal(error.value)
+    }
+
+    // 465 days are counted in years of 365 days, that of the purchase
+    expect(financial.AMORDEGRC(8801, 43675, 44140, 685.78, 1, 0.333333333333333, 1)).to.equal(1598)
+    expect(financial.AMORLINC(9e307, 39700, 39813, 0, 0, 100)).to.equal(0)
+    expect(financial.AMORLINC(9e307, 39700, 39813, 0, 1, 2)).to.equal(0)
+  })
+
+  it('NPV and XNPV tell missing values from empty cells', () => {
+    expect(financial.NPV(0.1, [null, 121])).to.approximately(110, 1e-12)
+    expect(financial.NPV(0.1, [undefined, 121])).to.equal(error.na)
+    expect(financial.XNPV(undefined, [0, 100], [40000, 40365])).to.equal(error.na)
+    expect(financial.XNPV(0.1, [0, 100], undefined)).to.equal(error.na)
+  })
+
+  // Prices and yields recorded from Excel
+  it('counts the coupon periods of an odd last period as Excel does', () => {
+    const price = (settlement, maturity, last, frequency, basis) =>
+      financial.ODDLPRICE(settlement, maturity, last, 0.0375, 0.0405, 100, frequency, basis)
+
+    // the 31st is reached although the last quasi-coupon date is the 30th
+    expect(price('2008-01-31', '2008-05-31', '2007-05-31', 2, 1)).to.approximately(99.87944814227146, 1e-11)
+    expect(price('2008-01-31', '2008-05-31', '2007-05-31', 4, 0)).to.approximately(99.88979038903199, 1e-11)
+    // days between ends of February
+    expect(price('2008-02-29', '2008-04-10', '2007-08-31', 2, 0)).to.approximately(99.96860169530801, 1e-11)
+    expect(price('2008-08-31', '2008-11-20', '2008-02-29', 1, 4)).to.approximately(99.91683478904396, 1e-11)
+    expect(price('2011-12-01', '2012-02-29', '2011-08-31', 2, 4)).to.approximately(99.91758789978165, 1e-11)
+    expect(financial.ODDLPRICE('2008-12-30', '2008-12-31', '2008-06-15', 0.05, 0.04, 100, 2, 0)).to.approximately(
+      100,
+      1e-11
+    )
+    // quasi-coupon dates beyond the dates of Excel
+    expect(price(10, 300, 5, 2, 0)).to.equal(error.num)
+    expect(price('9999-10-01', '9999-12-31', '9999-07-01', 2, 1)).to.equal(error.num)
+    expect(price('9999-10-01', '9999-12-31', '9999-06-30', 2, 1)).to.approximately(99.9277057529056, 1e-11)
+    expect(financial.ODDLYIELD('2009-03-31', '2009-05-30', '2008-08-31', 0.0875, 100, 100, 2, 0)).to.approximately(
+      0.08183771387859111,
+      1e-13
+    )
+    expect(financial.ODDLPRICE('2008-02-07', '2008-06-15', '2007-10-15', 9e307, 0, 9e307, 2, 0)).to.equal(9e307)
+  })
+
+  it('counts the coupon periods of an odd first period as Excel does', () => {
+    const price = (settlement, maturity, issue, first, frequency, basis) =>
+      financial.ODDFPRICE(settlement, maturity, issue, first, 0.0785, 0.0625, 100, frequency, basis)
+
+    expect(price('2008-10-10', '2021-03-01', '2007-11-20', '2009-03-01', 2, 2)).to.approximately(
+      113.3946263146325,
+      1e-10
+    )
+    expect(price('2008-09-01', '2021-03-01', '2008-03-01', '2009-03-01', 4, 3)).to.approximately(
+      113.64725648061135,
+      1e-10
+    )
+    expect(price('2008-11-11', '2021-02-28', '2008-10-15', '2009-02-28', 4, 1)).to.approximately(
+      113.60219559466607,
+      1e-10
+    )
+    expect(price('2008-08-30', '2020-08-31', '2008-08-29', '2009-02-28', 2, 0)).to.approximately(
+      113.73440122896982,
+      1e-10
+    )
+    expect(price('2015-02-28', '2016-08-30', '2014-11-29', '2016-05-30', 4, 1)).to.approximately(
+      101.860740173036,
+      1e-10
+    )
+    // a first period of exactly one coupon period is not odd
+    expect(price('2008-09-02', '2021-03-01', '2008-09-01', '2009-03-01', 2, 0)).to.equal(error.num)
+    expect(price('2008-09-02', '2021-03-01', '2008-09-01', '2009-03-01', 2, 2)).to.approximately(
+      113.73780335996024,
+      1e-10
+    )
+    expect(price(200, 5000, 5, 252, 2, 1)).to.equal(error.num)
+  })
+
+  it('YIELD and ODDFYIELD take the steps of Excel', () => {
+    const yld = (settlement, rate, price) =>
+      financial.ODDFYIELD(settlement, '2013-05-31', '2011-01-10', '2012-11-30', rate, price, 100, 2, 2)
+
+    expect(financial.YIELD('2008-02-15', '2017-11-15', 0.0575, 1e6, 100, 2, 0)).to.equal(error.num)
+    expect(financial.YIELD('2008-02-15', '2017-11-15', 0.0575, 1000, 100, 2, 0)).to.approximately(
+      -0.20239620324157762,
+      1e-13
+    )
+    // the steps do not settle here, and the last of a hundred is the answer
+    expect(yld('2012-11-20', 0.0528, 100)).to.approximately(0.16526436929035385, 1e-10)
+    expect(yld('2012-11-28', 0.0528, 105)).to.approximately(-0.7120804892494583, 1e-8)
+    expect(yld('2012-11-01', 0.02, 90.5)).to.equal(error.num)
+    expect(yld('2012-11-01', 0.02, 90.2)).to.approximately(0.1062078312980962, 1e-10)
+  })
+
+  it('reads all arguments of the odd period functions before it checks them', () => {
+    const args = ['2008-11-11', '2021-03-01', '2008-10-15', '2009-03-01']
+
+    expect(financial.ODDFPRICE(...args, error.div0, 0.0625, 100, 2, error.na)).to.equal(error.div0)
+    expect(financial.ODDFPRICE(...args, 'x', 0.0625, 100, 3, 1)).to.equal(error.value)
+    expect(financial.ODDFYIELD(...args, error.na, 113.6, 100, true, 1)).to.equal(error.na)
   })
 })

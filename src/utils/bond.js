@@ -1,6 +1,6 @@
 import * as error from './error.js'
 import { addMonths, days30E, days30US, endOfMonth, isEndOfFebruary, isEndOfMonth, yearFraction } from './day-count.js'
-import { dateFromSerial, serialFromDate } from './serial.js'
+import { MAX_SERIAL, dateFromSerial, serialFromDate } from './serial.js'
 
 // Coupon schedules and accrued interest of bonds. Dates are serial numbers, `frequency` is the number of
 // coupons per year and `basis` the day count basis from 0 to 4; the caller has checked them.
@@ -173,54 +173,38 @@ export function lastCouponYield(schedule, rate, price, redemption) {
   return ((redemption / 100 + payment - cost) / cost) * ((frequency * period) / left)
 }
 
-/** The yield at which the payments left are worth `target`. */
-export function yieldOfPayments(schedule, rate, target, redemption) {
-  const { frequency } = schedule
+/**
+ * The yield at which a bond has a price, by the steps found from the values recorded from Excel: from an estimate for
+ * the mean of price and redemption, at most 100 steps of Newton's method with the slope of a bond with regular
+ * coupons. Excel answers with the last step when they do not settle, and #NUM! when they do so on the last one.
+ */
+export function yieldOfPrice(priceAt, schedule, rate, price, redemption) {
+  const { settlement, maturity, frequency, basis, count, periodDays, next, daysToNext } = schedule
+  const left = basis === 0 ? days30US(dateFromSerial(settlement), dateFromSerial(next)) : daysToNext
+  const toNext = left / periodDays
+  const fraction = yearFraction(settlement, maturity, basis)
+  const years = fraction < 1 ? fraction : (count - 1 + toNext) / frequency
+  const gain = redemption - price
   const payment = (100 * rate) / frequency
-  const at = (yld) => discountedPayments(schedule, payment, yld, redemption)
-  let yld = rate
+  let yld = (100 * rate + gain / years) / (price + gain * (0.5 - 0.25 / years))
+  let excess = priceAt(yld) - price
 
-  for (let i = 0; i < 50 && yld > -frequency; i++) {
-    const { value, slope } = at(yld)
-    const next = yld - (value - target) / slope
+  for (let step = 1; step <= 100; step++) {
+    const before = excess
 
-    if (!Number.isFinite(next)) {
-      break
-    }
+    yld -= excess / discountedPayments({ count, frequency, toNext }, payment, yld, redemption).slope
+    excess = priceAt(yld) - price
 
-    if (Math.abs(next - yld) <= 1e-15 * Math.max(1, Math.abs(next))) {
-      return next
-    }
-
-    yld = next
-  }
-
-  // Far from par Newton's method can leave the range. The value falls with the yield, so halve a bracket.
-  let low = -frequency
-  let high = 1
-
-  while (at(high).value > target) {
-    low = high
-    high *= 2
-
-    if (high === Infinity) {
+    if (!(yld > -frequency) || !Number.isFinite(excess)) {
       return error.num
     }
-  }
 
-  let middle = low + (high - low) / 2
-
-  while (middle > low && middle < high) {
-    if (at(middle).value <= target) {
-      high = middle
-    } else {
-      low = middle
+    if (Math.abs(excess - before) < 1e-10 * price) {
+      return step === 100 ? error.num : yld
     }
-
-    middle = low + (high - low) / 2
   }
 
-  return middle
+  return yld
 }
 
 /**
@@ -302,34 +286,10 @@ function couponAfter(serial, frequency, coupons, isAtMonthEnd) {
 
 const isMonthEnd = (serial) => isEndOfMonth(dateFromSerial(serial))
 
-/** Days of an odd period: from the last day of February the 31st is the 30th as well. */
-function oddDays(from, to, basis) {
-  const start = dateFromSerial(from)
-  const end = dateFromSerial(to)
-
-  if (basis === 0 && isEndOfFebruary(start) && end[2] === 31) {
-    end[2] = 30
-  }
-
-  return daysBetween(start, end, basis)
-}
-
 /**
- * Days of [from, to] as a fraction of the quasi-coupon period [start, end] of `length` days; a whole period is 1
- * whatever its days add up to.
+ * Schedule of a bond with an odd first period, in coupon periods. As in oddLastSchedule, the day counts and the dates
+ * a sum starts from are those of the values recorded from Excel.
  */
-function shareOfPeriod(from, to, start, end, length, basis) {
-  const first = Math.max(from, start)
-  const last = Math.min(to, end)
-
-  if (last <= first) {
-    return 0
-  }
-
-  return first === start && last === end ? 1 : oddDays(first, last, basis) / length
-}
-
-/** Schedule of a bond with an odd first period, in coupon periods. */
 export function oddFirstSchedule(settlement, maturity, issue, firstCoupon, frequency, basis) {
   if (!(maturity > firstCoupon && firstCoupon > settlement && settlement > issue)) {
     return error.num
@@ -349,53 +309,85 @@ export function oddFirstSchedule(settlement, maturity, issue, firstCoupon, frequ
     return error.num
   }
 
-  const lengthOf = (start, end) => (basis === 1 ? end - start : nominalDays(frequency, basis))
+  const step = 12 / frequency
+  const settled = dateFromSerial(settlement)
+  const issued = dateFromSerial(issue)
+  const first = dateFromSerial(firstCoupon)
   const paysAtMonthEnd = isMonthEnd(firstCoupon)
-  const regularStart = couponAfter(firstCoupon, frequency, -1, paysAtMonthEnd)
-  const isShort = regularStart <= issue
+  const quasiCoupon = (periods) => couponAfter(firstCoupon, frequency, -periods, paysAtMonthEnd)
+  const days = (from, to) => daysBetween(from, to, basis)
+  const regular = basis === 1 ? firstCoupon - quasiCoupon(1) : nominalDays(frequency, basis)
+  const firstDays = days(issued, first)
+
+  // It is the count of days that tells a short period from a long one. A period of exactly one coupon is not odd.
+  if (firstDays === regular) {
+    return error.num
+  }
+
+  if (firstDays < regular) {
+    return {
+      frequency,
+      count: couponSchedule(settlement, maturity, frequency, basis).count - 1,
+      coupon: firstDays / regular,
+      accrued: days(issued, settled) / regular,
+      toFirst: days(settled, first) / regular
+    }
+  }
+
+  // Quasi-coupon periods covering the long first period. Each ends a period before the last one, so a day lost to a
+  // short month stays lost, but their number is that of the periods without such a loss.
   let coupon = 0
   let accrued = 0
+  let end = first
 
-  if (isShort) {
-    const length = lengthOf(regularStart, firstCoupon)
-    coupon = oddDays(issue, firstCoupon, basis) / length
-    accrued = oddDays(issue, settlement, basis) / length
-  } else {
-    // Quasi-coupon periods covering the long first period. Each starts from the date after it, so a day lost to a
-    // short month stays lost.
-    for (let end = firstCoupon; end > issue;) {
-      const start = couponAfter(end, frequency, -1, false)
-      const length = lengthOf(start, end)
-      coupon += shareOfPeriod(issue, firstCoupon, start, end, length, basis)
-      accrued += shareOfPeriod(issue, settlement, start, end, length, basis)
-      end = start
+  for (let periods = 1; ; periods++) {
+    const isFirst = quasiCoupon(periods) <= issue
+
+    if (quasiCoupon(periods) < 1) {
+      return error.num
     }
+
+    const start = addMonths(end, -step)
+    const isIssuedWithin = issue > toSerial(start)
+    const from = isIssuedWithin ? issued : start
+    const length = basis === 1 ? days(start, end) : regular
+
+    if (toSerial(from) < toSerial(end)) {
+      coupon += isFirst ? days(from, end) / length : 1
+    }
+
+    if (settlement > toSerial(from) && toSerial(from) < toSerial(end)) {
+      accrued += days(from, settlement < toSerial(end) ? settled : end) / length
+    }
+
+    if (isFirst) {
+      break
+    }
+
+    end = start
   }
 
   // From settlement to the first coupon: whole periods and the rest of one
   let whole = 0
-  let end = firstCoupon
-  let start = regularStart
 
-  while (start > settlement) {
+  while (quasiCoupon(whole + 1) > settlement) {
     whole++
-    end = start
-    start = couponAfter(firstCoupon, frequency, -whole - 1, paysAtMonthEnd)
   }
 
-  const length = lengthOf(start, end)
+  const start = quasiCoupon(whole + 1)
+  const length = basis === 1 ? quasiCoupon(whole) - start : regular
   const is30 = basis === 0 || basis === 4
-  const rest = (is30 ? length - oddDays(start, settlement, basis) : end - settlement) / length
+  const rest = is30 ? length - days(dateFromSerial(start), settled) : quasiCoupon(whole) - settlement
 
-  // Excel counts one period more to a first coupon at the end of a month when the settlement is neither at one nor
-  // in the days a shorter month cut off
-  const isInCutDays = whole > 0 && settlement >= couponAfter(firstCoupon, frequency, -whole, false)
+  // Excel counts one period more to a first coupon at the end of a month, unless the settlement is at one as well or
+  // the months between them make whole periods
+  const months = (first[0] - settled[0]) * 12 + first[1] - settled[1]
 
-  if (!isShort && paysAtMonthEnd && maturesAtMonthEnd && !isMonthEnd(settlement) && !isInCutDays) {
+  if (paysAtMonthEnd && !isMonthEnd(settlement) && (months === 0 || months % step !== 0)) {
     whole++
   }
 
-  return { frequency, count, coupon, accrued, toFirst: whole + rest }
+  return { frequency, count, coupon, accrued, toFirst: whole + rest / length }
 }
 
 export function oddFirstPrice({ frequency, count, coupon, accrued, toFirst }, rate, yld, redemption) {
@@ -410,27 +402,81 @@ export function oddFirstPrice({ frequency, count, coupon, accrued, toFirst }, ra
   return price + redemption / Math.pow(base, toFirst + count) - payment * accrued
 }
 
-/** Coupon, accrued interest and time to maturity of a bond with an odd last period, in coupon periods. */
+/** Days between two ends of a 30/360 period: the last day of February is the 30th as well. */
+function thirtiethDays(from, to) {
+  const thirtieth = (date) => (isEndOfFebruary(date) ? [date[0], date[1], 30] : date)
+
+  return days30E(thirtieth(from), thirtieth(to))
+}
+
+/**
+ * Coupon, accrued interest and time to maturity of a bond with an odd last period, in coupon periods. The rules of
+ * the day counts are those of the values recorded from Excel, which counts the 30/360 days of the interest, of the
+ * accrued interest and of the time left in three ways.
+ */
 export function oddLastSchedule(settlement, maturity, lastInterest, frequency, basis) {
   if (!(maturity > settlement && settlement > lastInterest)) {
     return error.num
   }
 
+  // Coupon dates back from maturity to the last interest date have to be dates of Excel
+  for (let date = maturity, count = 1; date > lastInterest; count++) {
+    date = couponAfter(maturity, frequency, -count, false)
+
+    if (date < 1) {
+      return error.num
+    }
+  }
+
+  const isAtMonthEnd = lastInterest === 59 || isMonthEnd(lastInterest)
+  const settled = dateFromSerial(settlement)
   let coupon = 0
   let accrued = 0
   let left = 0
+  let start = lastInterest
 
-  for (let start = lastInterest; start < maturity;) {
+  for (;;) {
     const end = couponAfter(start, frequency, 1, false)
+
+    if (end > MAX_SERIAL) {
+      return error.num
+    }
+
+    // An end of a month that is reached there closes the last period, whatever day the short months have left
+    const isLast = (isAtMonthEnd ? toSerial(endOfMonth(dateFromSerial(end))) : end) >= maturity
+    const from = dateFromSerial(start)
+    const to = dateFromSerial(end)
+    const until = dateFromSerial(Math.min(end, maturity))
+    const isPassed = settlement > end
+    let couponDays = daysBetween
+    let otherDays = daysBetween
+
     // Excel uses the actual days for the bases 2 and 3 as well
-    const length = basis === 0 || basis === 4 ? 360 / frequency : end - start
-    coupon += shareOfPeriod(lastInterest, maturity, start, end, length, basis)
-    accrued += shareOfPeriod(lastInterest, settlement, start, end, length, basis)
-    left += shareOfPeriod(settlement, maturity, start, end, length, basis)
+    if (basis === 0) {
+      couponDays = thirtiethDays
+      otherDays = days30US
+    } else if (basis === 4) {
+      couponDays = days30E
+      otherDays = days30E
+    }
+
+    const length = couponDays(from, to, 1)
+    coupon += isLast ? couponDays(from, dateFromSerial(maturity), 1) / length : 1
+
+    if (settlement > start) {
+      accrued += isPassed ? 1 : otherDays(from, settled, 1) / length
+    }
+
+    if (!isPassed) {
+      left += otherDays(settlement > start ? settled : from, until, 1) / length
+    }
+
+    if (isLast) {
+      return { coupon, accrued, left }
+    }
+
     start = end
   }
-
-  return { coupon, accrued, left }
 }
 
 /** Year fractions of a security that pays its interest at maturity. */

@@ -7,7 +7,7 @@ function daysInMonth(year, month) {
   return new Date(Date.UTC(year, month, 0)).getUTCDate()
 }
 
-function isLeapYear(year) {
+export function isLeapYear(year) {
   return daysInMonth(year, 2) === 29
 }
 

@@ -12,9 +12,9 @@ import {
   oddFirstSchedule,
   oddLastSchedule,
   pricedSchedule,
-  yieldOfPayments
+  yieldOfPrice
 } from './utils/bond.js'
-import { yearFraction } from './utils/day-count.js'
+import { isLeapYear, yearFraction } from './utils/day-count.js'
 import { roundDecimals } from './utils/rounding.js'
 import { dateFromSerial, parseSerial, serialFromDate } from './utils/serial.js'
 
@@ -52,8 +52,11 @@ function annuity(rate, nper) {
   return (Math.abs(rate) < 0.01 ? Math.expm1(nper * Math.log1p(rate)) : Math.pow(1 + rate, nper) - 1) / rate
 }
 
-function isError(value) {
-  return value instanceof Error
+// Excel divides the future value of what is owed by the rate, so that amounts from about 1E307 on are #NUM!
+function isOverflowing(rate, nper, pv, fv) {
+  const growth = Math.pow(1 + rate, nper)
+
+  return rate !== 0 && Number.isFinite(growth) && !Number.isFinite((pv * growth + fv) / rate)
 }
 
 function finiteOrNum(number) {
@@ -138,6 +141,13 @@ function yearsToMaturity(settlement, maturity, amount, otherAmount, basis) {
   return years > 0 ? years : error.num
 }
 
+// Payment of a bond with an odd last period. Excel takes what is beyond the range of numbers for 0 there.
+function lastPayment(rate, frequency) {
+  const payment = (100 * rate) / frequency
+
+  return Number.isFinite(payment) ? payment : 0
+}
+
 // Days from settlement to maturity of a Treasury bill, which are a year at most
 function treasuryBillDays(settlement, maturity, amount) {
   settlement = requiredDate(settlement)
@@ -215,29 +225,42 @@ function depreciatedAsset(cost, purchased, firstPeriod, salvage, period, rate, b
   rate = requiredNumber(rate)
   basis = parseBasis(basis)
 
-  const invalid = utils.anyError(cost, purchased, firstPeriod, salvage, period, rate, basis)
+  const invalid = utils.anyError(cost, purchased, firstPeriod, salvage, period, rate)
   if (invalid) {
     return invalid
   }
 
-  if (cost <= 0 || salvage < 0 || salvage > cost || period < 0 || rate <= 0 || basis === 2 || purchased > firstPeriod) {
+  if (cost <= 0 || purchased > firstPeriod) {
+    return error.num
+  }
+
+  if (basis instanceof Error) {
+    return basis
+  }
+
+  if (salvage < 0 || salvage > cost || period < 0 || rate <= 0 || basis === 2) {
     return error.num
   }
 
   // Bought on 29 February, an asset is counted from the 28th
-  const [, month, day] = dateFromSerial(purchased)
+  const [year, month, day] = dateFromSerial(purchased)
   const isLeapDay = (basis === 1 || basis === 3) && month === 2 && day === 29
-  // Bought on the last day of the first period, it is charged a whole period
-  const years = yearFraction(isLeapDay ? purchased - 1 : purchased, firstPeriod, basis) || 1
+  const start = isLeapDay ? purchased - 1 : purchased
+  // The actual days are counted in years as long as that of the purchase
+  const years =
+    basis === 1 ? (firstPeriod - start) / (isLeapYear(year) ? 366 : 365) : yearFraction(start, firstPeriod, basis)
 
-  return { cost, salvage, period, rate, years }
+  // Bought on the last day of the first period, it is charged a whole period
+  return { cost, salvage, period, rate, years: years || 1 }
 }
 
-// Depreciation of the first period: at most what there is to depreciate
+// Depreciation of the first period: at most what there is to depreciate. One that overflows is that of a whole year.
 function firstDepreciation({ cost, salvage, years }, rate) {
   const charge = years * rate * cost
+  const isWholeYear = charge === Infinity
+  const wanted = isWholeYear ? rate * cost : charge
 
-  return Math.min(charge === Infinity ? rate * cost : charge, cost - salvage)
+  return { isWholeYear, charge: wanted === Infinity ? 0 : Math.min(wanted, cost - salvage) }
 }
 
 // Numbers of an array of cash flows, in their order: texts, logical values and empty cells are left out
@@ -264,6 +287,108 @@ function pairedLists(values, dates) {
   }
 
   return { flows, days }
+}
+
+function secantRate(balance, previous, rate) {
+  let previousBalance = balance(previous)
+
+  for (let i = 0; i < 1000; i++) {
+    const current = balance(rate)
+    const next = rate - (current * (rate - previous)) / (current - previousBalance)
+
+    if (!(next > -1 && next < Infinity)) {
+      return error.num
+    }
+
+    previous = rate
+    previousBalance = current
+    rate = next
+
+    if (Math.abs(rate - previous) < 1e-7) {
+      return rate
+    }
+  }
+
+  return error.num
+}
+
+// Values a search for a rate computes before it gives up
+const MAX_RATES = 100
+
+/**
+ * Rate at which the net present value is 0, searched for as Excel does by its recorded results: which side of 0 is
+ * searched depends on the value at a rate of 0, the guess is doubled there, or halved towards -1, until it is past the
+ * rate, and that interval is halved.
+ */
+function searchRate(laterFlows, firstFlow, guess) {
+  let count = 0
+  const value = (rate) => {
+    const result = firstFlow + laterFlows(rate)
+
+    count++
+
+    if (!Number.isFinite(result) || count > MAX_RATES) {
+      throw error.num
+    }
+
+    return result
+  }
+  const tolerance = (rate) => 5e-9 + 1e-8 * Math.abs(rate)
+  // Whether the rate wanted is above this one, taking the first flow for the investment
+  const isBelow = (result) => (firstFlow < 0 ? result > 0 : firstFlow > 0 && result < 0)
+
+  if (guess >= 0 && Math.abs(laterFlows(0)) >= Math.abs(firstFlow)) {
+    count = 1
+
+    let low = 0
+    let high = guess || 1e-5
+
+    while (isBelow(value(high))) {
+      low = high
+      high *= 2
+    }
+
+    for (;;) {
+      const middle = (low + high) / 2
+
+      if (isBelow(value(middle))) {
+        low = middle
+      } else {
+        high = middle
+      }
+
+      if (high - low < tolerance(middle)) {
+        return middle
+      }
+    }
+  }
+
+  let high = -Math.abs(guess || 1e-5)
+  let low = high
+
+  if (isBelow(value(high))) {
+    high = 0
+  } else {
+    do {
+      high = low
+      low = (low - 1) / 2
+    } while (!isBelow(value(low)))
+  }
+
+  for (;;) {
+    const middle = (low + high) / 2
+    const result = value(middle)
+
+    if (Math.abs(result) < 2e-8 * Math.abs(firstFlow) && Math.abs(high - low) < 2 * tolerance(middle)) {
+      return middle
+    }
+
+    if (isBelow(result)) {
+      low = middle
+    } else {
+      high = middle
+    }
+  }
 }
 
 // Finds the rate nearest to `start` at which `npv` changes its sign, #NUM! if there is none
@@ -420,14 +545,15 @@ export function AMORDEGRC(cost, purchased, first_period, salvage, period, rate, 
   }
 
   const degressive = asset.rate * (life <= 4 ? 1.5 : life <= 6 ? 2 : 2.5)
-  let charge = roundHalfUp(firstDepreciation(asset, degressive))
+  const first = firstDepreciation(asset, degressive)
+  let charge = roundHalfUp(first.charge)
 
   if (asset.period === 0) {
     return charge
   }
 
   // The rate grows to 50% in the last but one period, and the last one takes nothing more
-  const last = Math.ceil(life) - 1
+  const last = Math.ceil(life) - (first.isWholeYear ? 2 : 1)
   const wanted = Math.trunc(asset.period)
 
   if (wanted < 1 || wanted > last) {
@@ -475,13 +601,17 @@ export function AMORLINC(cost, purchased, first_period, salvage, period, rate, b
     return asset
   }
 
-  const first = firstDepreciation(asset, asset.rate)
+  const first = firstDepreciation(asset, asset.rate).charge
   const regular = asset.cost * asset.rate
   const left = asset.cost - asset.salvage - first
   const regularPeriods = Math.floor(left / regular)
 
   if (asset.period === 0) {
     return first
+  }
+
+  if (regular === Infinity) {
+    return 0
   }
 
   if (asset.period <= regularPeriods) {
@@ -781,8 +911,9 @@ export function DDB(cost, salvage, life, period, factor) {
   period = utils.parseNumber(period)
   factor = utils.parseNumber(factor)
 
-  if (utils.anyIsError(cost, salvage, life, period, factor)) {
-    return error.value
+  const invalid = utils.anyError(cost, salvage, life, period, factor)
+  if (invalid) {
+    return invalid
   }
 
   // Excel returns #NUM! when life or period is not positive
@@ -798,6 +929,10 @@ export function DDB(cost, salvage, life, period, factor) {
   // Return 0 (zero) if salvage is greater than or equal to cost
   if (salvage >= cost) {
     return 0
+  }
+
+  if (cost * (factor / life) === Infinity) {
+    return error.num
   }
 
   // The closed form also covers fractional periods; a period below 1 counts as the first one
@@ -948,12 +1083,8 @@ export function DURATION(settlement, maturity, coupon, yld, frequency, basis) {
  * @returns
  */
 export function EFFECT(nominal_rate, npery) {
-  if (typeof nominal_rate === 'boolean' || typeof npery === 'boolean') {
-    return error.value
-  }
-
-  nominal_rate = utils.parseNumber(nominal_rate)
-  npery = utils.parseNumber(npery)
+  nominal_rate = requiredNumber(nominal_rate)
+  npery = requiredNumber(npery)
 
   const invalid = utils.anyError(nominal_rate, npery)
   if (invalid) {
@@ -1428,12 +1559,8 @@ export function MIRR(values, finance_rate, reinvest_rate) {
  * @returns
  */
 export function NOMINAL(effect_rate, npery) {
-  if (typeof effect_rate === 'boolean' || typeof npery === 'boolean') {
-    return error.value
-  }
-
-  effect_rate = utils.parseNumber(effect_rate)
-  npery = utils.parseNumber(npery)
+  effect_rate = requiredNumber(effect_rate)
+  npery = requiredNumber(npery)
 
   const invalid = utils.anyError(effect_rate, npery)
   if (invalid) {
@@ -1513,7 +1640,8 @@ export function NPV(rate, ...args) {
     return rate
   }
 
-  if (rate === -1) {
+  // Excel takes a subnormal discount factor for 0
+  if (Math.abs(1 / (1 + rate)) < 2 ** -1022 || rate === -1) {
     return error.div0
   }
 
@@ -1521,6 +1649,11 @@ export function NPV(rate, ...args) {
   let period = 0
 
   for (const arg of args) {
+    // An element that a calculated array lacks is no empty cell
+    if (Array.isArray(arg) && arg.flat(Infinity).includes(undefined)) {
+      return error.na
+    }
+
     // Only numbers count in an array, a value passed directly has to be one
     const flows = Array.isArray(arg) ? arg.flat(Infinity).filter((flow) => typeof flow === 'number') : [arg]
 
@@ -1560,25 +1693,28 @@ export function ODDFPRICE(settlement, maturity, issue, first_coupon, rate, yld, 
   maturity = requiredDate(maturity)
   issue = requiredDate(issue)
   first_coupon = requiredDate(first_coupon)
-  frequency = parseFrequency(frequency)
-  basis = parseBasis(basis)
   rate = requiredNumber(rate)
   yld = requiredNumber(yld)
   redemption = requiredNumber(redemption)
+  basis = parseBasis(basis)
+  frequency = parseFrequency(frequency)
 
-  const invalid = utils.anyError(settlement, maturity, issue, first_coupon, frequency, basis)
+  const invalid = utils.anyError(settlement, maturity, issue, first_coupon, rate, yld, redemption, frequency, basis)
   if (invalid) {
     return invalid
   }
 
   const schedule = oddFirstSchedule(settlement, maturity, issue, first_coupon, frequency, basis)
-  const unusable = utils.anyError(schedule, rate, yld, redemption)
 
-  if (unusable) {
-    return unusable
+  if (schedule instanceof Error) {
+    return schedule
   }
 
   if (rate < 0 || yld < 0 || redemption <= 0) {
+    return error.num
+  }
+
+  if (Math.pow(1 + yld / frequency, schedule.toFirst + schedule.count) === Infinity) {
     return error.num
   }
 
@@ -1606,51 +1742,30 @@ export function ODDFYIELD(settlement, maturity, issue, first_coupon, rate, pr, r
   maturity = requiredDate(maturity)
   issue = requiredDate(issue)
   first_coupon = requiredDate(first_coupon)
-  frequency = parseFrequency(frequency)
-  basis = parseBasis(basis)
   rate = requiredNumber(rate)
   pr = requiredNumber(pr)
   redemption = requiredNumber(redemption)
+  basis = parseBasis(basis)
+  frequency = parseFrequency(frequency)
 
-  const invalid = utils.anyError(settlement, maturity, issue, first_coupon, frequency, basis)
+  const invalid = utils.anyError(settlement, maturity, issue, first_coupon, rate, pr, redemption, frequency, basis)
   if (invalid) {
     return invalid
   }
 
   const schedule = oddFirstSchedule(settlement, maturity, issue, first_coupon, frequency, basis)
-  const unusable = utils.anyError(schedule, rate, pr, redemption)
 
-  if (unusable) {
-    return unusable
+  if (schedule instanceof Error) {
+    return schedule
   }
 
   if (rate < 0 || pr <= 0 || redemption <= 0) {
     return error.num
   }
 
-  // The price falls with the yield, so halve a bracket
-  let low = 1e-9 - frequency
-  let high = 1
+  const priceAt = (yld) => oddFirstPrice(schedule, rate, yld, redemption)
 
-  while (oddFirstPrice(schedule, rate, high, redemption) > pr) {
-    high *= 2
-
-    if (high > 1e6) {
-      return error.num
-    }
-  }
-
-  for (let i = 0; i < 300 && high - low >= 1e-15; i++) {
-    const middle = (low + high) / 2
-
-    if (oddFirstPrice(schedule, rate, middle, redemption) > pr) {
-      low = middle
-    } else {
-      high = middle
-    }
-  }
-
-  return (low + high) / 2
+  return yieldOfPrice(priceAt, couponSchedule(settlement, maturity, frequency, basis), rate, pr, redemption)
 }
 
 /**
@@ -1672,29 +1787,28 @@ export function ODDLPRICE(settlement, maturity, last_interest, rate, yld, redemp
   settlement = requiredDate(settlement)
   maturity = requiredDate(maturity)
   last_interest = requiredDate(last_interest)
-  frequency = parseFrequency(frequency)
-  basis = parseBasis(basis)
   rate = requiredNumber(rate)
   yld = requiredNumber(yld)
   redemption = requiredNumber(redemption)
+  basis = parseBasis(basis)
+  frequency = parseFrequency(frequency)
 
-  const invalid = utils.anyError(settlement, maturity, last_interest, frequency, basis)
+  const invalid = utils.anyError(settlement, maturity, last_interest, rate, yld, redemption, frequency, basis)
   if (invalid) {
     return invalid
   }
 
   const schedule = oddLastSchedule(settlement, maturity, last_interest, frequency, basis)
-  const unusable = utils.anyError(schedule, rate, yld, redemption)
 
-  if (unusable) {
-    return unusable
+  if (schedule instanceof Error) {
+    return schedule
   }
 
   if (rate < 0 || yld < 0 || redemption <= 0) {
     return error.num
   }
 
-  const payment = (100 * rate) / frequency
+  const payment = lastPayment(rate, frequency)
 
   return (redemption + payment * schedule.coupon) / (1 + (yld / frequency) * schedule.left) - payment * schedule.accrued
 }
@@ -1718,22 +1832,21 @@ export function ODDLYIELD(settlement, maturity, last_interest, rate, pr, redempt
   settlement = requiredDate(settlement)
   maturity = requiredDate(maturity)
   last_interest = requiredDate(last_interest)
-  frequency = parseFrequency(frequency)
-  basis = parseBasis(basis)
   rate = requiredNumber(rate)
   pr = requiredNumber(pr)
   redemption = requiredNumber(redemption)
+  basis = parseBasis(basis)
+  frequency = parseFrequency(frequency)
 
-  const invalid = utils.anyError(settlement, maturity, last_interest, frequency, basis)
+  const invalid = utils.anyError(settlement, maturity, last_interest, rate, pr, redemption, frequency, basis)
   if (invalid) {
     return invalid
   }
 
   const schedule = oddLastSchedule(settlement, maturity, last_interest, frequency, basis)
-  const unusable = utils.anyError(schedule, rate, pr, redemption)
 
-  if (unusable) {
-    return unusable
+  if (schedule instanceof Error) {
+    return schedule
   }
 
   if (rate < 0 || pr <= 0 || redemption <= 0) {
@@ -1744,10 +1857,12 @@ export function ODDLYIELD(settlement, maturity, last_interest, rate, pr, redempt
     return 0
   }
 
-  const payment = (100 * rate) / frequency
+  const payment = lastPayment(rate, frequency)
   const paid = pr + payment * schedule.accrued
 
-  return ((redemption + payment * schedule.coupon - paid) / paid) * (frequency / schedule.left)
+  const yld = ((redemption + payment * schedule.coupon - paid) / paid) * (frequency / schedule.left)
+
+  return Number.isFinite(yld) ? yld : 0
 }
 
 /**
@@ -1803,7 +1918,7 @@ export function PMT(rate, nper, pv, fv, type) {
     return invalid
   }
 
-  if (rate === -1) {
+  if (rate === -1 || isOverflowing(rate, nper, pv, fv)) {
     return error.num
   }
 
@@ -1841,7 +1956,7 @@ export function PPMT(rate, per, nper, pv, fv, type) {
   }
 
   // Return error if period is not between 1 and nper
-  if (per < 1 || per > nper || rate === -1) {
+  if (per < 1 || per > nper || rate === -1 || isOverflowing(rate, nper, pv, fv)) {
     return error.num
   }
 
@@ -2024,16 +2139,12 @@ export function PV(rate, per, pmt, fv, type) {
  * @returns
  */
 export function RATE(nper, pmt, pv, fv, type, guess) {
-  guess = guess === undefined ? 0.1 : guess
-  fv = fv === undefined ? 0 : fv
-  type = type === undefined ? 0 : type
-
   nper = utils.parseNumber(nper)
   pmt = utils.parseNumber(pmt)
   pv = utils.parseNumber(pv)
   fv = utils.parseNumber(fv)
   type = utils.parseNumber(type)
-  guess = utils.parseNumber(guess)
+  guess = guess === undefined ? 0.1 : utils.parseNumber(guess)
 
   const invalid = utils.anyError(nper, pmt, pv, fv, type, guess)
   if (invalid) {
@@ -2044,64 +2155,20 @@ export function RATE(nper, pmt, pv, fv, type, guess) {
     return error.num
   }
 
-  const epsMax = 1e-10
-  const iterMax = 100
-  let rate = guess
+  const balance = (rate) => {
+    const growth = Math.pow(1 + rate, nper)
+    const payments = Math.abs(rate) < 0.01 ? annuity(rate, nper) : (growth - 1) / rate
 
-  type = type ? 1 : 0
-
-  // With the first payment made now, the perpetuity rate on the remaining
-  // balance bounds a positive rate from above. Start there to avoid the -1 root.
-  if (type === 1 && fv === 0 && nper > 1 && pv + pmt !== 0 && guess >= 0) {
-    const upper = -pmt / (pv + pmt)
-    if (upper * (nper - 1) > 1 && guess < upper) {
-      rate = upper
-    }
+    // Any type other than 0 stands for payments at the beginning of the period
+    return pv * growth + pmt * (type ? 1 + rate : 1) * payments + fv
   }
 
-  for (let i = 0; i < iterMax; i++) {
-    if (rate <= -1) {
-      return error.num
-    }
+  // The secant method from these two points and with this limit gives the digits of Excel, and #NUM! where it does
+  const second = guess === 0 ? 0.001 : guess * 0.99
+  const rate = secantRate(balance, guess, second)
 
-    let y, f
-
-    if (Math.abs(rate) < epsMax) {
-      y = pv * (1 + nper * rate) + pmt * (1 + rate * type) * nper + fv
-    } else {
-      f = Math.pow(1 + rate, nper)
-      y = pv * f + pmt * (1 / rate + type) * (f - 1) + fv
-    }
-
-    if (Math.abs(y) < epsMax) {
-      return rate
-    }
-
-    let dy
-
-    if (Math.abs(rate) < epsMax) {
-      dy = pv * nper + pmt * type * nper
-    } else {
-      f = Math.pow(1 + rate, nper)
-      const df = nper * Math.pow(1 + rate, nper - 1)
-      dy = pv * df + pmt * (1 / rate + type) * df + pmt * (-1 / (rate * rate)) * (f - 1)
-    }
-
-    const step = y / dy
-
-    if (!isFinite(step)) {
-      return error.num
-    }
-
-    rate -= step
-
-    if (Math.abs(step) < epsMax) {
-      return rate
-    }
-  }
-
-  // Excel returns #NUM! when RATE does not converge; the last iterate is not a root
-  return error.num
+  // With payments at the beginning nothing is owed at a rate of -100% either. The present values have no such root.
+  return type && !(rate > -0.999) ? secantRate((r) => balance(r) / Math.pow(1 + r, nper), guess, second) : rate
 }
 
 /**
@@ -2222,8 +2289,10 @@ export function SYD(cost, salvage, life, per) {
     return error.num
   }
 
+  const digits = life * (life + 1)
+
   // Return sum-of-years' digits depreciation
-  return ((cost - salvage) * (life - per + 1) * 2) / (life * (life + 1))
+  return digits === Infinity ? error.div0 : finiteOrNum(((cost - salvage) * (life - per + 1) * 2) / digits)
 }
 
 /**
@@ -2394,77 +2463,58 @@ export function VDB(cost, salvage, life, start_period, end_period, factor, no_sw
  * @returns
  */
 export function XIRR(values, dates, guess) {
-  // Credits: algorithm inspired by Apache OpenOffice
-  guess = typeof guess === 'boolean' ? error.value : utils.parseNumber(guess)
+  if (values === undefined || dates === undefined) {
+    return error.na
+  }
+
+  guess = guess === undefined ? 0.1 : requiredNumber(guess)
 
   if (guess instanceof Error) {
     return guess
   }
 
-  // Excel accepts no guess of -100% or less
+  const single = utils.anyError(
+    Array.isArray(values) ? 0 : requiredNumber(values),
+    Array.isArray(dates) ? 0 : parseSerial(dates)
+  )
+
+  // A date before 1900 is no error before the flows are counted
+  if (single && single !== error.num) {
+    return single
+  }
+
   if (guess <= -1) {
     return error.num
   }
 
-  const lists = pairedLists(values, dates)
+  values = [values].flat(Infinity)
+  dates = [dates].flat(Infinity)
 
-  if (lists instanceof Error) {
-    return lists
+  if (values.length !== dates.length) {
+    return error.num
   }
 
-  if (lists.flows.length === 1) {
-    return utils.anyError(utils.parseNumber(lists.flows[0])) || error.na
+  if (values.length < 2) {
+    return error.na
   }
 
-  const serials = lists.days.map(parseSerial)
-  const flows = lists.flows.map((flow) => (typeof flow === 'boolean' ? error.value : utils.parseNumber(flow)))
-  const invalid = serials.find(isError) || flows.find(isError)
+  const days = dates.map((date) => parseSerial(date ?? 0))
+  const flows = values.map((flow) => requiredNumber(flow ?? 0))
+  const invalid = utils.anyError(...days) || utils.anyError(...flows)
+
   if (invalid) {
     return invalid
   }
-
-  const days = serials.map((serial) => serial - serials[0])
 
   // Return error if the flows do not contain at least one positive value and one negative value
   if (!flows.some((flow) => flow > 0) || !flows.some((flow) => flow < 0)) {
     return error.num
   }
 
-  // Calculates the resulting amount
-  const irrResult = (rate) => flows.reduce((sum, flow, i) => sum + flow / Math.pow(1 + rate, days[i] / 365), 0)
+  const laterFlows = (rate) =>
+    flows.reduce((sum, flow, i) => (i > 0 ? sum + flow / Math.pow(1 + rate, (days[i] - days[0]) / 365) : 0), 0)
 
-  // Calculates the first derivation
-  const irrResultDeriv = (rate) =>
-    flows.reduce((sum, flow, i) => sum - ((days[i] / 365) * flow) / Math.pow(1 + rate, days[i] / 365 + 1), 0)
-
-  guess = guess || 0.1
-
-  // Newton's method first
-  let rate = guess
-
-  for (let i = 0; i < 100; i++) {
-    const step = irrResult(rate) / irrResultDeriv(rate)
-
-    if (!Number.isFinite(step)) {
-      break
-    }
-
-    // A discount factor must stay positive, even for whole-year cash flows
-    if (rate - step <= -1) {
-      rate = (rate - 1) / 2
-      continue
-    }
-
-    rate -= step
-
-    if (Math.abs(step) <= 1e-12 * (1 + Math.abs(rate))) {
-      // So close to -100% the discount factors have no precision left
-      return rate + 1 > 1e-9 ? rate : error.num
-    }
-  }
-
-  // Newton's method can run away from an existing rate, so search around the guess
-  return bisectRate(irrResult, guess)
+  return utils.catchError(() => searchRate(laterFlows, flows[0], guess))
 }
 
 /**
@@ -2478,7 +2528,11 @@ export function XIRR(values, dates, guess) {
  * @returns
  */
 export function XNPV(rate, values, dates) {
-  rate = typeof rate === 'boolean' ? error.value : utils.parseNumber(rate)
+  if (rate === undefined || values === undefined || dates === undefined) {
+    return error.na
+  }
+
+  rate = requiredNumber(rate)
 
   if (rate instanceof Error) {
     return rate
@@ -2580,7 +2634,10 @@ export function YIELD(settlement, maturity, rate, pr, redemption, frequency, bas
     return finiteOrNum(lastCouponYield(schedule, rate, pr, redemption))
   }
 
-  return yieldOfPayments(schedule, rate, pr + ((100 * rate) / frequency) * schedule.accrued, redemption)
+  const payment = (100 * rate) / frequency
+  const priceAt = (yld) => discountedPayments(schedule, payment, yld, redemption).value - payment * schedule.accrued
+
+  return yieldOfPrice(priceAt, schedule, rate, pr, redemption)
 }
 
 /**

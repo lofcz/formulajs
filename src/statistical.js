@@ -1724,6 +1724,8 @@ export function LARGE(array, k) {
  * @param {*} [known_x] Optional. A set of x-values that you may already know in the relationship y = mx + b.
  - The range of known_x's can include one or more sets of variables. If only one variable is used, known_y's and known_x's can be ranges of any shape, as long as they have equal dimensions. If more than one variable is used, known_y's must be a vector (that is, a range with a height of one row or a width of one column).
  - If known_x's is omitted, it is assumed to be the array {1,2,3,...} that is the same size as known_y's.
+ * @param {*} [use_const] Optional. FALSE forces the constant b to 0; TRUE (default) calculates it.
+ * @param {*} [stats] Optional. TRUE returns additional regression statistics. Default is FALSE.
  * @returns
  */
 export function LINEST(known_y, known_x, use_const, stats) {
@@ -1745,6 +1747,8 @@ export function LINEST(known_y, known_x, use_const, stats) {
  * @param {*} [known_x] Optional. An optional set of x-values that you may already know in the relationship y = b*m^x.
  - The array known_x's can include one or more sets of variables. If only one variable is used, known_y's and known_x's can be ranges of any shape, as long as they have equal dimensions. If more than one variable is used, known_y's must be a range of values with a height of one row or a width of one column (which is also known as a vector).
  - If known_x's is omitted, it is assumed to be the array {1,2,3,...} that is the same size as known_y's.
+ * @param {*} [use_const] Optional. FALSE forces the constant b to 1; TRUE (default) calculates it.
+ * @param {*} [stats] Optional. TRUE returns additional regression statistics. Default is FALSE.
  * @returns
  */
 export function LOGEST(known_y, known_x, use_const, stats) {

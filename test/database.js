@@ -649,6 +649,6 @@ describe('Database', () => {
   })
 
   it('gives #NUM! for a result beyond the range of numbers', () => {
-    expect(database.DPRODUCT([['a'], [1e200], [1e200]], 'a', [['a'], ['>0']])).to.equal(error.num)
+    expect(database.DPRODUCT([['a', 1e200, 1e200]], 'a', [['a', '>0']])).to.equal(error.num)
   })
 })

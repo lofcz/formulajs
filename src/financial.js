@@ -1,15 +1,21 @@
 import * as error from './utils/error.js'
-import * as dateTime from './date-time.js'
 import * as utils from './utils/common.js'
-import { parseSerial } from './utils/serial.js'
-
-function validDate(d) {
-  return d && d.getTime && !isNaN(d.getTime())
-}
-
-function ensureDate(d) {
-  return d instanceof Date ? d : new Date(d)
-}
+import {
+  accruedPeriods,
+  actualPeriodDays,
+  couponSchedule,
+  discountedPayments,
+  growthToMaturity,
+  lastCouponYield,
+  maturityFractions,
+  oddFirstPrice,
+  oddFirstSchedule,
+  oddLastSchedule,
+  pricedSchedule,
+  yieldOfPayments
+} from './utils/bond.js'
+import { yearFraction } from './utils/day-count.js'
+import { dateFromSerial, parseSerial, serialFromDate } from './utils/serial.js'
 
 // Value of payments of 1 at the end of each of `nper` periods, at the end of the last one:
 // ((1 + rate) ^ nper - 1) / rate, without losing digits in the subtraction for rates close to 0
@@ -27,6 +33,104 @@ function isError(value) {
 
 function finiteOrNum(number) {
   return Number.isFinite(number) ? number : error.num
+}
+
+// Arguments of the functions Excel took over from the Analysis ToolPak: a logical value is no number there, and an
+// argument that is left out is #N/A
+function requiredNumber(value) {
+  if (value === undefined) {
+    return error.na
+  }
+
+  return typeof value === 'boolean' ? error.value : utils.parseNumber(value)
+}
+
+function requiredDate(value) {
+  return value === undefined ? error.na : parseSerial(value)
+}
+
+function parseFrequency(frequency) {
+  frequency = requiredNumber(frequency)
+
+  if (frequency instanceof Error) {
+    return frequency
+  }
+
+  frequency = Math.trunc(frequency)
+
+  return [1, 2, 4].includes(frequency) ? frequency : error.num
+}
+
+function parseBasis(basis) {
+  basis = basis === undefined ? 0 : requiredNumber(basis)
+
+  if (basis instanceof Error) {
+    return basis
+  }
+
+  return basis < 0 || basis >= 5 ? error.num : Math.trunc(basis)
+}
+
+// Coupon schedule for the COUP functions
+function couponArguments(settlement, maturity, frequency, basis) {
+  settlement = requiredDate(settlement)
+  maturity = requiredDate(maturity)
+
+  const invalid = utils.anyError(settlement, maturity)
+  if (invalid) {
+    return invalid
+  }
+
+  if (settlement >= maturity) {
+    return error.num
+  }
+
+  frequency = parseFrequency(frequency)
+  basis = parseBasis(basis)
+
+  return utils.anyError(frequency, basis) || couponSchedule(settlement, maturity, frequency, basis)
+}
+
+// Years from settlement to maturity of a discounted security, once its two amounts are checked as well
+function yearsToMaturity(settlement, maturity, amount, otherAmount, basis) {
+  basis = parseBasis(basis)
+  settlement = requiredDate(settlement)
+  maturity = requiredDate(maturity)
+  amount = requiredNumber(amount)
+  otherAmount = requiredNumber(otherAmount)
+
+  const invalid = utils.anyError(basis, settlement, maturity, amount, otherAmount)
+  if (invalid) {
+    return invalid
+  }
+
+  if (amount <= 0 || otherAmount <= 0 || settlement >= maturity) {
+    return error.num
+  }
+
+  const years = yearFraction(settlement, maturity, basis)
+
+  return years > 0 ? years : error.num
+}
+
+// Days from settlement to maturity of a Treasury bill, which are a year at most
+function treasuryBillDays(settlement, maturity, amount) {
+  settlement = requiredDate(settlement)
+  maturity = requiredDate(maturity)
+  amount = requiredNumber(amount)
+
+  const invalid = utils.anyError(settlement, maturity, amount)
+  if (invalid) {
+    return invalid
+  }
+
+  const [year, month, day] = dateFromSerial(settlement)
+
+  if (settlement >= maturity || year === 9999 || maturity > serialFromDate(year + 1, month, day) || amount <= 0) {
+    return error.num
+  }
+
+  return maturity - settlement
 }
 
 // Numbers of an array of cash flows, in their order: texts, logical values and empty cells are left out
@@ -102,44 +206,6 @@ function bisectRate(npv, start) {
 }
 
 // Calculate last coupon date before settlement
-function lastCoupDateBeforeSettlement(settlement, maturity, frequency) {
-  let date = utils.parseDate(maturity)
-  date.setFullYear(settlement.getFullYear())
-
-  if (date < settlement) {
-    date.setFullYear(date.getFullYear() + 1)
-  }
-
-  // Adjust the date based on the coupon frequency until date is later than settlement
-  while (date > settlement) {
-    date.setMonth(date.getMonth() + -12 / frequency)
-  }
-
-  return date
-}
-
-function validateFrequency(frequency) {
-  frequency = utils.parseNumber(frequency)
-
-  // Return error if frequency is neither 1, 2, or 4
-  if ([1, 2, 4].indexOf(frequency) === -1) {
-    return error.num
-  }
-
-  return frequency
-}
-
-function validateBasis(basis) {
-  basis = utils.parseNumber(basis)
-
-  // Return error if basis is neither 0, 1, 2, 3, or 4
-  if ([0, 1, 2, 3, 4].indexOf(basis) === -1) {
-    return error.num
-  }
-
-  return basis
-}
-
 /**
  * Returns the accrued interest for a security that pays periodic interest.
  *
@@ -149,48 +215,97 @@ function validateBasis(basis) {
  * @param {*} first_interest The security's first interest date.
  * @param {*} settlement The security's settlement date. The security settlement date is the date after the issue date when the security is traded to the buyer.
  * @param {*} rate The security's annual coupon rate.
- * @param {*} par The security's par value. If you omit par, ACCRINT uses $1,000.
+ * @param {*} par The security's par value. If you omit par, it is taken to be $1,000.
  * @param {*} frequency The number of coupon payments per year. For annual payments, frequency = 1; for semiannual, frequency = 2; for quarterly, frequency = 4.
  * @param {*} [basis] Optional. The type of day count basis to use.
- * @param {*} [calc_method] Optional. Not implemented in formulajs. A logical value that specifies the way to calculate the total accrued interest when the date of settlement is later than the date of first_interest. A value of TRUE (1) returns the total accrued interest from issue to settlement. A value of FALSE (0) returns the accrued interest from first_interest to settlement. If you do not enter the argument, it defaults to TRUE.
+ * @param {*} [calc_method] Optional. Whether to count the interest from the issue date, which is the default, or only from the coupon period of the first interest date when the settlement is later than that date.
  * @returns
  */
-export function ACCRINT(issue, first_interest, settlement, rate, par, frequency, basis) {
-  // Return error if either date is invalid
-  issue = ensureDate(issue)
-  first_interest = ensureDate(first_interest)
-  settlement = ensureDate(settlement)
-  frequency = validateFrequency(frequency)
-  basis = validateBasis(basis)
+export function ACCRINT(issue, first_interest, settlement, rate, par, frequency, basis, calc_method) {
+  calc_method =
+    typeof calc_method === 'string' ? error.value : calc_method === undefined || utils.parseBool(calc_method ?? false)
+  issue = requiredDate(issue)
+  first_interest = requiredDate(first_interest)
+  settlement = requiredDate(settlement)
+  rate = requiredNumber(rate)
+  par = par === undefined ? 1000 : requiredNumber(par)
+  frequency = parseFrequency(frequency)
+  basis = parseBasis(basis)
 
-  if (utils.anyError(frequency, basis)) {
+  const invalid = utils.anyError(calc_method, issue, first_interest, settlement, rate, par, frequency, basis)
+  if (invalid) {
+    return invalid
+  }
+
+  // Return error if either rate or par are lower than or equal to zero, or if settlement is before or equal to issue
+  if (rate <= 0 || par <= 0 || issue >= settlement) {
     return error.num
   }
 
-  if (!validDate(issue) || !validDate(first_interest) || !validDate(settlement)) {
-    return error.value
+  const periods = accruedPeriods(issue, first_interest, settlement, frequency, basis, calc_method)
+
+  if (periods instanceof Error) {
+    return periods
   }
 
-  // Return error if either rate or par are lower than or equal to zero
-  if (rate <= 0 || par <= 0) {
-    return error.num
-  }
+  const interest = ((par * rate) / frequency) * periods
 
-  // Return error if settlement is before or equal to issue
-  if (settlement <= issue) {
-    return error.num
-  }
-
-  // Set default values
-  par = par || 0
-  basis = basis || 0
-
-  // Compute accrued interest
-  return par * rate * dateTime.YEARFRAC(issue, settlement, basis)
+  return Number.isFinite(interest) ? interest : 0
 }
 
 /**
+ * Returns the accrued interest for a security that pays interest at maturity.
  *
+ * Category: Financial
+ *
+ * @param {*} issue The security's issue date.
+ * @param {*} settlement The security's maturity date.
+ * @param {*} rate The security's annual coupon rate.
+ * @param {*} par The security's par value. If you omit par, it is taken to be $1,000.
+ * @param {*} [basis] Optional. The type of day count basis to use.
+ * @returns
+ */
+export function ACCRINTM(issue, settlement, rate, par, basis) {
+  issue = requiredDate(issue)
+  settlement = requiredDate(settlement)
+  rate = requiredNumber(rate)
+  par = par === undefined ? 1000 : requiredNumber(par)
+  basis = parseBasis(basis)
+
+  const invalid = utils.anyError(issue, settlement, rate, par, basis)
+  if (invalid) {
+    return invalid
+  }
+
+  if (rate <= 0 || par <= 0 || issue > settlement) {
+    return error.num
+  }
+
+  return par * rate * yearFraction(issue, settlement, basis)
+}
+
+/**
+ * Returns the number of days from the beginning of the coupon period to the settlement date.
+ *
+ * Category: Financial
+ *
+ * @param {*} settlement The security's settlement date. The security settlement date is the date after the issue date when the security is traded to the buyer.
+ * @param {*} maturity The security's maturity date. The maturity date is the date when the security expires.
+ * @param {*} frequency The number of coupon payments per year. For annual payments, frequency = 1; for semiannual, frequency = 2; for quarterly, frequency = 4.
+ * @param {*} [basis] Optional. The type of day count basis to use.
+ * @returns
+ */
+export function COUPDAYBS(settlement, maturity, frequency, basis) {
+  const schedule = couponArguments(settlement, maturity, frequency, basis)
+
+  if (schedule instanceof Error) {
+    return schedule
+  }
+
+  return schedule.accruedDays
+}
+
+/**
  * Returns the number of days in the coupon period that contains the settlement date.
  *
  * Category: Financial
@@ -202,45 +317,98 @@ export function ACCRINT(issue, first_interest, settlement, rate, par, frequency,
  * @returns
  */
 export function COUPDAYS(settlement, maturity, frequency, basis) {
-  basis = validateBasis(basis)
-  frequency = validateFrequency(frequency)
-  settlement = utils.parseDate(settlement)
-  maturity = utils.parseDate(maturity)
+  const schedule = couponArguments(settlement, maturity, frequency, basis)
 
-  if (utils.anyError(settlement, maturity)) {
-    return error.value
+  if (schedule instanceof Error) {
+    return schedule
   }
 
-  if (utils.anyError(frequency, basis) || settlement >= maturity) {
-    return error.num
+  return schedule.basis === 1 ? actualPeriodDays(schedule) : schedule.periodDays
+}
+
+/**
+ * Returns the number of days from the settlement date to the next coupon date.
+ *
+ * Category: Financial
+ *
+ * @param {*} settlement The security's settlement date. The security settlement date is the date after the issue date when the security is traded to the buyer.
+ * @param {*} maturity The security's maturity date. The maturity date is the date when the security expires.
+ * @param {*} frequency The number of coupon payments per year. For annual payments, frequency = 1; for semiannual, frequency = 2; for quarterly, frequency = 4.
+ * @param {*} [basis] Optional. The type of day count basis to use.
+ * @returns
+ */
+export function COUPDAYSNC(settlement, maturity, frequency, basis) {
+  const schedule = couponArguments(settlement, maturity, frequency, basis)
+
+  if (schedule instanceof Error) {
+    return schedule
   }
 
-  if (basis === 1) {
-    let date = lastCoupDateBeforeSettlement(settlement, maturity, frequency)
-    let nextDate = utils.parseDate(date)
+  return schedule.daysToNext
+}
 
-    // Set month of the nextDate to the next coupon month
-    nextDate.setMonth(nextDate.getMonth() + 12 / frequency)
+/**
+ * Returns the next coupon date after the settlement date.
+ *
+ * Category: Financial
+ *
+ * @param {*} settlement The security's settlement date. The security settlement date is the date after the issue date when the security is traded to the buyer.
+ * @param {*} maturity The security's maturity date. The maturity date is the date when the security expires.
+ * @param {*} frequency The number of coupon payments per year. For annual payments, frequency = 1; for semiannual, frequency = 2; for quarterly, frequency = 4.
+ * @param {*} [basis] Optional. The type of day count basis to use.
+ * @returns
+ */
+export function COUPNCD(settlement, maturity, frequency, basis) {
+  const schedule = couponArguments(settlement, maturity, frequency, basis)
 
-    return dateTime.DATEDIF(date, nextDate, 'D')
+  if (schedule instanceof Error) {
+    return schedule
   }
 
-  let numOfDays
+  return schedule.next
+}
 
-  switch (basis) {
-    case 0:
-    case 2:
-    case 4:
-      numOfDays = 360
-      break
-    case 3:
-      numOfDays = 365
-      break
-    default:
-      return error.num
+/**
+ * Returns the number of coupons payable between the settlement date and maturity date.
+ *
+ * Category: Financial
+ *
+ * @param {*} settlement The security's settlement date. The security settlement date is the date after the issue date when the security is traded to the buyer.
+ * @param {*} maturity The security's maturity date. The maturity date is the date when the security expires.
+ * @param {*} frequency The number of coupon payments per year. For annual payments, frequency = 1; for semiannual, frequency = 2; for quarterly, frequency = 4.
+ * @param {*} [basis] Optional. The type of day count basis to use.
+ * @returns
+ */
+export function COUPNUM(settlement, maturity, frequency, basis) {
+  const schedule = couponArguments(settlement, maturity, frequency, basis)
+
+  if (schedule instanceof Error) {
+    return schedule
   }
 
-  return numOfDays / frequency
+  // Excel has no dates before 1900
+  return schedule.previous < 1 ? error.num : schedule.count
+}
+
+/**
+ * Returns the previous coupon date before the settlement date.
+ *
+ * Category: Financial
+ *
+ * @param {*} settlement The security's settlement date. The security settlement date is the date after the issue date when the security is traded to the buyer.
+ * @param {*} maturity The security's maturity date. The maturity date is the date when the security expires.
+ * @param {*} frequency The number of coupon payments per year. For annual payments, frequency = 1; for semiannual, frequency = 2; for quarterly, frequency = 4.
+ * @param {*} [basis] Optional. The type of day count basis to use.
+ * @returns
+ */
+export function COUPPCD(settlement, maturity, frequency, basis) {
+  const schedule = couponArguments(settlement, maturity, frequency, basis)
+
+  if (schedule instanceof Error) {
+    return schedule
+  }
+
+  return schedule.previous
 }
 
 /**
@@ -468,53 +636,16 @@ export function DDB(cost, salvage, life, period, factor) {
  * @returns
  */
 export function DISC(settlement, maturity, pr, redemption, basis) {
-  settlement = utils.parseDate(settlement)
-  maturity = utils.parseDate(maturity)
+  const years = yearsToMaturity(settlement, maturity, pr, redemption, basis)
+
+  if (years instanceof Error) {
+    return years
+  }
+
   pr = utils.parseNumber(pr)
   redemption = utils.parseNumber(redemption)
-  basis = utils.parseNumber(basis)
 
-  basis = basis || 0
-
-  if (utils.anyIsError(settlement, maturity, pr, redemption, basis)) {
-    return error.value
-  }
-
-  if (pr <= 0 || redemption <= 0) {
-    return error.num
-  }
-
-  if (settlement >= maturity) {
-    return error.value
-  }
-
-  let basisVal, diff
-  switch (basis) {
-    case 0:
-      basisVal = 360
-      diff = dateTime.DAYS360(settlement, maturity, false)
-      break
-    case 1:
-      basisVal = 365
-      diff = dateTime.DATEDIF(settlement, maturity, 'D')
-      break
-    case 2:
-      basisVal = 360
-      diff = dateTime.DATEDIF(settlement, maturity, 'D')
-      break
-    case 3:
-      basisVal = 365
-      diff = dateTime.DATEDIF(settlement, maturity, 'D')
-      break
-    case 4:
-      basisVal = 360
-      diff = dateTime.DAYS360(settlement, maturity, true)
-      break
-    default:
-      return error.num
-  }
-
-  return (((redemption - pr) / redemption) * basisVal) / diff
+  return (redemption - pr) / redemption / years
 }
 
 /**
@@ -597,6 +728,29 @@ export function DOLLARFR(decimal_dollar, fraction) {
   const places = Math.pow(10, Math.ceil(Math.log10(fraction)))
 
   return Number((integer + ((decimal_dollar - integer) * fraction) / places).toPrecision(15))
+}
+
+/**
+ * Returns the Macaulay duration of a security with periodic interest payments, for an assumed par value of $100.
+ *
+ * Category: Financial
+ *
+ * @param {*} settlement The security's settlement date. The security settlement date is the date after the issue date when the security is traded to the buyer.
+ * @param {*} maturity The security's maturity date. The maturity date is the date when the security expires.
+ * @param {*} coupon The security's annual coupon rate.
+ * @param {*} yld The security's annual yield.
+ * @param {*} frequency The number of coupon payments per year. For annual payments, frequency = 1; for semiannual, frequency = 2; for quarterly, frequency = 4.
+ * @param {*} [basis] Optional. The type of day count basis to use.
+ * @returns
+ */
+export function DURATION(settlement, maturity, coupon, yld, frequency, basis) {
+  const modified = MDURATION(settlement, maturity, coupon, yld, frequency, basis)
+
+  if (modified instanceof Error) {
+    return modified
+  }
+
+  return finiteOrNum(modified * (1 + utils.parseNumber(yld) / parseFrequency(frequency)))
 }
 
 /**
@@ -703,6 +857,31 @@ export function FVSCHEDULE(principal, schedule) {
 
   // Return future value
   return finiteOrNum(future)
+}
+
+/**
+ * Returns the interest rate for a fully invested security.
+ *
+ * Category: Financial
+ *
+ * @param {*} settlement The security's settlement date. The security settlement date is the date after the issue date when the security is traded to the buyer.
+ * @param {*} maturity The security's maturity date. The maturity date is the date when the security expires.
+ * @param {*} investment The amount invested in the security.
+ * @param {*} redemption The amount to be received at maturity.
+ * @param {*} [basis] Optional. The type of day count basis to use.
+ * @returns
+ */
+export function INTRATE(settlement, maturity, investment, redemption, basis) {
+  const years = yearsToMaturity(settlement, maturity, investment, redemption, basis)
+
+  if (years instanceof Error) {
+    return years
+  }
+
+  investment = utils.parseNumber(investment)
+  redemption = utils.parseNumber(redemption)
+
+  return (redemption - investment) / investment / years
 }
 
 /**
@@ -922,6 +1101,51 @@ export function ISPMT(rate, per, nper, pv) {
 }
 
 /**
+ * Returns the modified Macaulay duration of a security, for an assumed par value of $100.
+ *
+ * Category: Financial
+ *
+ * @param {*} settlement The security's settlement date. The security settlement date is the date after the issue date when the security is traded to the buyer.
+ * @param {*} maturity The security's maturity date. The maturity date is the date when the security expires.
+ * @param {*} coupon The security's annual coupon rate.
+ * @param {*} yld The security's annual yield.
+ * @param {*} frequency The number of coupon payments per year. For annual payments, frequency = 1; for semiannual, frequency = 2; for quarterly, frequency = 4.
+ * @param {*} [basis] Optional. The type of day count basis to use.
+ * @returns
+ */
+export function MDURATION(settlement, maturity, coupon, yld, frequency, basis) {
+  settlement = requiredDate(settlement)
+  maturity = requiredDate(maturity)
+  coupon = requiredNumber(coupon)
+  yld = requiredNumber(yld)
+  frequency = parseFrequency(frequency)
+  basis = parseBasis(basis)
+
+  const invalid = utils.anyError(settlement, maturity, coupon, yld, frequency, basis)
+  if (invalid) {
+    return invalid
+  }
+
+  if (coupon < 0 || yld < 0) {
+    return error.num
+  }
+
+  const schedule = pricedSchedule(settlement, maturity, frequency, basis)
+
+  if (schedule instanceof Error) {
+    return schedule
+  }
+
+  if (growthToMaturity(schedule, yld) === Infinity) {
+    return error.num
+  }
+
+  const { value, slope } = discountedPayments(schedule, (100 * coupon) / frequency, yld, 100)
+
+  return finiteOrNum(-slope / value)
+}
+
+/**
  * Returns the internal rate of return where positive and negative cash flows are financed at different rates.
  *
  * Category: Financial
@@ -1087,6 +1311,217 @@ export function NPV(rate, ...args) {
 }
 
 /**
+ * Returns the price per $100 face value of a security with an odd first period.
+ *
+ * Category: Financial
+ *
+ * @param {*} settlement The security's settlement date. The security settlement date is the date after the issue date when the security is traded to the buyer.
+ * @param {*} maturity The security's maturity date. The maturity date is the date when the security expires.
+ * @param {*} issue The security's issue date.
+ * @param {*} first_coupon The security's first coupon date.
+ * @param {*} rate The security's annual coupon rate.
+ * @param {*} yld The security's annual yield.
+ * @param {*} redemption The security's redemption value per $100 face value.
+ * @param {*} frequency The number of coupon payments per year. For annual payments, frequency = 1; for semiannual, frequency = 2; for quarterly, frequency = 4.
+ * @param {*} [basis] Optional. The type of day count basis to use.
+ * @returns
+ */
+export function ODDFPRICE(settlement, maturity, issue, first_coupon, rate, yld, redemption, frequency, basis) {
+  settlement = requiredDate(settlement)
+  maturity = requiredDate(maturity)
+  issue = requiredDate(issue)
+  first_coupon = requiredDate(first_coupon)
+  frequency = parseFrequency(frequency)
+  basis = parseBasis(basis)
+  rate = requiredNumber(rate)
+  yld = requiredNumber(yld)
+  redemption = requiredNumber(redemption)
+
+  const invalid = utils.anyError(settlement, maturity, issue, first_coupon, frequency, basis)
+  if (invalid) {
+    return invalid
+  }
+
+  const schedule = oddFirstSchedule(settlement, maturity, issue, first_coupon, frequency, basis)
+  const unusable = utils.anyError(schedule, rate, yld, redemption)
+
+  if (unusable) {
+    return unusable
+  }
+
+  if (rate < 0 || yld < 0 || redemption <= 0) {
+    return error.num
+  }
+
+  return finiteOrNum(oddFirstPrice(schedule, rate, yld, redemption))
+}
+
+/**
+ * Returns the yield of a security with an odd first period.
+ *
+ * Category: Financial
+ *
+ * @param {*} settlement The security's settlement date. The security settlement date is the date after the issue date when the security is traded to the buyer.
+ * @param {*} maturity The security's maturity date. The maturity date is the date when the security expires.
+ * @param {*} issue The security's issue date.
+ * @param {*} first_coupon The security's first coupon date.
+ * @param {*} rate The security's annual coupon rate.
+ * @param {*} pr The security's price per $100 face value.
+ * @param {*} redemption The security's redemption value per $100 face value.
+ * @param {*} frequency The number of coupon payments per year. For annual payments, frequency = 1; for semiannual, frequency = 2; for quarterly, frequency = 4.
+ * @param {*} [basis] Optional. The type of day count basis to use.
+ * @returns
+ */
+export function ODDFYIELD(settlement, maturity, issue, first_coupon, rate, pr, redemption, frequency, basis) {
+  settlement = requiredDate(settlement)
+  maturity = requiredDate(maturity)
+  issue = requiredDate(issue)
+  first_coupon = requiredDate(first_coupon)
+  frequency = parseFrequency(frequency)
+  basis = parseBasis(basis)
+  rate = requiredNumber(rate)
+  pr = requiredNumber(pr)
+  redemption = requiredNumber(redemption)
+
+  const invalid = utils.anyError(settlement, maturity, issue, first_coupon, frequency, basis)
+  if (invalid) {
+    return invalid
+  }
+
+  const schedule = oddFirstSchedule(settlement, maturity, issue, first_coupon, frequency, basis)
+  const unusable = utils.anyError(schedule, rate, pr, redemption)
+
+  if (unusable) {
+    return unusable
+  }
+
+  if (rate < 0 || pr <= 0 || redemption <= 0) {
+    return error.num
+  }
+
+  // The price falls with the yield, so halve a bracket
+  let low = 1e-9 - frequency
+  let high = 1
+
+  while (oddFirstPrice(schedule, rate, high, redemption) > pr) {
+    high *= 2
+
+    if (high > 1e6) {
+      return error.num
+    }
+  }
+
+  for (let i = 0; i < 300 && high - low >= 1e-15; i++) {
+    const middle = (low + high) / 2
+
+    if (oddFirstPrice(schedule, rate, middle, redemption) > pr) {
+      low = middle
+    } else {
+      high = middle
+    }
+  }
+
+  return (low + high) / 2
+}
+
+/**
+ * Returns the price per $100 face value of a security with an odd last period.
+ *
+ * Category: Financial
+ *
+ * @param {*} settlement The security's settlement date. The security settlement date is the date after the issue date when the security is traded to the buyer.
+ * @param {*} maturity The security's maturity date. The maturity date is the date when the security expires.
+ * @param {*} last_interest The security's last coupon date.
+ * @param {*} rate The security's annual coupon rate.
+ * @param {*} yld The security's annual yield.
+ * @param {*} redemption The security's redemption value per $100 face value.
+ * @param {*} frequency The number of coupon payments per year. For annual payments, frequency = 1; for semiannual, frequency = 2; for quarterly, frequency = 4.
+ * @param {*} [basis] Optional. The type of day count basis to use.
+ * @returns
+ */
+export function ODDLPRICE(settlement, maturity, last_interest, rate, yld, redemption, frequency, basis) {
+  settlement = requiredDate(settlement)
+  maturity = requiredDate(maturity)
+  last_interest = requiredDate(last_interest)
+  frequency = parseFrequency(frequency)
+  basis = parseBasis(basis)
+  rate = requiredNumber(rate)
+  yld = requiredNumber(yld)
+  redemption = requiredNumber(redemption)
+
+  const invalid = utils.anyError(settlement, maturity, last_interest, frequency, basis)
+  if (invalid) {
+    return invalid
+  }
+
+  const schedule = oddLastSchedule(settlement, maturity, last_interest, frequency, basis)
+  const unusable = utils.anyError(schedule, rate, yld, redemption)
+
+  if (unusable) {
+    return unusable
+  }
+
+  if (rate < 0 || yld < 0 || redemption <= 0) {
+    return error.num
+  }
+
+  const payment = (100 * rate) / frequency
+
+  return (redemption + payment * schedule.coupon) / (1 + (yld / frequency) * schedule.left) - payment * schedule.accrued
+}
+
+/**
+ * Returns the yield of a security with an odd last period.
+ *
+ * Category: Financial
+ *
+ * @param {*} settlement The security's settlement date. The security settlement date is the date after the issue date when the security is traded to the buyer.
+ * @param {*} maturity The security's maturity date. The maturity date is the date when the security expires.
+ * @param {*} last_interest The security's last coupon date.
+ * @param {*} rate The security's annual coupon rate.
+ * @param {*} pr The security's price per $100 face value.
+ * @param {*} redemption The security's redemption value per $100 face value.
+ * @param {*} frequency The number of coupon payments per year. For annual payments, frequency = 1; for semiannual, frequency = 2; for quarterly, frequency = 4.
+ * @param {*} [basis] Optional. The type of day count basis to use.
+ * @returns
+ */
+export function ODDLYIELD(settlement, maturity, last_interest, rate, pr, redemption, frequency, basis) {
+  settlement = requiredDate(settlement)
+  maturity = requiredDate(maturity)
+  last_interest = requiredDate(last_interest)
+  frequency = parseFrequency(frequency)
+  basis = parseBasis(basis)
+  rate = requiredNumber(rate)
+  pr = requiredNumber(pr)
+  redemption = requiredNumber(redemption)
+
+  const invalid = utils.anyError(settlement, maturity, last_interest, frequency, basis)
+  if (invalid) {
+    return invalid
+  }
+
+  const schedule = oddLastSchedule(settlement, maturity, last_interest, frequency, basis)
+  const unusable = utils.anyError(schedule, rate, pr, redemption)
+
+  if (unusable) {
+    return unusable
+  }
+
+  if (rate < 0 || pr <= 0 || redemption <= 0) {
+    return error.num
+  }
+
+  if (schedule.left === 0) {
+    return 0
+  }
+
+  const payment = (100 * rate) / frequency
+  const paid = pr + payment * schedule.accrued
+
+  return ((redemption + payment * schedule.coupon - paid) / paid) * (frequency / schedule.left)
+}
+
+/**
  * Returns the number of periods required by an investment to reach a specified value.
  *
  * Category: Financial
@@ -1193,6 +1628,59 @@ export function PPMT(rate, per, nper, pv, fv, type) {
 }
 
 /**
+ * Returns the price per $100 face value of a security that pays periodic interest.
+ *
+ * Category: Financial
+ *
+ * @param {*} settlement The security's settlement date. The security settlement date is the date after the issue date when the security is traded to the buyer.
+ * @param {*} maturity The security's maturity date. The maturity date is the date when the security expires.
+ * @param {*} rate The security's annual coupon rate.
+ * @param {*} yld The security's annual yield.
+ * @param {*} redemption The security's redemption value per $100 face value.
+ * @param {*} frequency The number of coupon payments per year. For annual payments, frequency = 1; for semiannual, frequency = 2; for quarterly, frequency = 4.
+ * @param {*} [basis] Optional. The type of day count basis to use.
+ * @returns
+ */
+export function PRICE(settlement, maturity, rate, yld, redemption, frequency, basis) {
+  basis = parseBasis(basis)
+  settlement = requiredDate(settlement)
+  maturity = requiredDate(maturity)
+  rate = requiredNumber(rate)
+  yld = requiredNumber(yld)
+  redemption = requiredNumber(redemption)
+  frequency = parseFrequency(frequency)
+
+  const invalid = utils.anyError(basis, settlement, maturity, rate, yld, redemption, frequency)
+  if (invalid) {
+    return invalid
+  }
+
+  if (rate < 0 || yld < 0 || redemption <= 0) {
+    return error.num
+  }
+
+  const schedule = pricedSchedule(settlement, maturity, frequency, basis)
+
+  if (schedule instanceof Error) {
+    return schedule
+  }
+
+  const payment = (100 * rate) / frequency
+  const accrued = payment * schedule.accrued
+
+  // One coupon left is discounted by simple interest
+  if (schedule.count === 1) {
+    return finiteOrNum((redemption + payment) / (1 + (yld / frequency) * schedule.toNext) - accrued)
+  }
+
+  if (growthToMaturity(schedule, yld) === Infinity) {
+    return error.num
+  }
+
+  return finiteOrNum(discountedPayments(schedule, payment, yld, redemption).value - accrued)
+}
+
+/**
  * Returns the price per $100 face value of a discounted security.
  *
  * Category: Financial
@@ -1205,53 +1693,51 @@ export function PPMT(rate, per, nper, pv, fv, type) {
  * @returns
  */
 export function PRICEDISC(settlement, maturity, discount, redemption, basis) {
-  settlement = utils.parseDate(settlement)
-  maturity = utils.parseDate(maturity)
-  discount = utils.parseNumber(discount)
-  redemption = utils.parseNumber(redemption)
-  basis = utils.parseNumber(basis)
+  const years = yearsToMaturity(settlement, maturity, discount, redemption, basis)
 
-  basis = basis || 0
-
-  if (utils.anyIsError(settlement, maturity, discount, redemption, basis)) {
-    return error.value
+  if (years instanceof Error) {
+    return years
   }
 
-  if (discount <= 0 || redemption <= 0) {
+  discount = utils.parseNumber(discount)
+  redemption = utils.parseNumber(redemption)
+
+  return redemption - discount * redemption * years
+}
+
+/**
+ * Returns the price per $100 face value of a security that pays interest at maturity.
+ *
+ * Category: Financial
+ *
+ * @param {*} settlement The security's settlement date. The security settlement date is the date after the issue date when the security is traded to the buyer.
+ * @param {*} maturity The security's maturity date. The maturity date is the date when the security expires.
+ * @param {*} issue The security's issue date.
+ * @param {*} rate The security's annual coupon rate.
+ * @param {*} yld The security's annual yield.
+ * @param {*} [basis] Optional. The type of day count basis to use.
+ * @returns
+ */
+export function PRICEMAT(settlement, maturity, issue, rate, yld, basis) {
+  basis = parseBasis(basis)
+  settlement = requiredDate(settlement)
+  maturity = requiredDate(maturity)
+  issue = requiredDate(issue)
+  rate = requiredNumber(rate)
+  yld = requiredNumber(yld)
+
+  const invalid = utils.anyError(basis, settlement, maturity, issue, rate, yld)
+  if (invalid) {
+    return invalid
+  }
+
+  if (rate < 0 || yld < 0 || issue >= settlement || settlement >= maturity) {
     return error.num
   }
 
-  if (settlement >= maturity) {
-    return error.value
-  }
+  const { toSettlement, toMaturity, left } = maturityFractions(settlement, maturity, issue, basis)
 
-  let basisVal, diff
-  switch (basis) {
-    case 0:
-      basisVal = 360
-      diff = dateTime.DAYS360(settlement, maturity, false)
-      break
-    case 1:
-      basisVal = 365
-      diff = dateTime.DATEDIF(settlement, maturity, 'D')
-      break
-    case 2:
-      basisVal = 360
-      diff = dateTime.DATEDIF(settlement, maturity, 'D')
-      break
-    case 3:
-      basisVal = 365
-      diff = dateTime.DATEDIF(settlement, maturity, 'D')
-      break
-    case 4:
-      basisVal = 360
-      diff = dateTime.DAYS360(settlement, maturity, true)
-      break
-    default:
-      return error.num
-  }
-
-  return redemption - (discount * redemption * diff) / basisVal
+  return ((1 + toMaturity * rate) / (1 + left * yld) - toSettlement * rate) * 100
 }
 
 /**
@@ -1390,6 +1876,33 @@ export function RATE(nper, pmt, pv, fv, type, guess) {
 }
 
 /**
+ * Returns the amount received at maturity for a fully invested security.
+ *
+ * Category: Financial
+ *
+ * @param {*} settlement The security's settlement date. The security settlement date is the date after the issue date when the security is traded to the buyer.
+ * @param {*} maturity The security's maturity date. The maturity date is the date when the security expires.
+ * @param {*} investment The amount invested in the security.
+ * @param {*} discount The security's discount rate.
+ * @param {*} [basis] Optional. The type of day count basis to use.
+ * @returns
+ */
+export function RECEIVED(settlement, maturity, investment, discount, basis) {
+  const years = yearsToMaturity(settlement, maturity, investment, discount, basis)
+
+  if (years instanceof Error) {
+    return years
+  }
+
+  investment = utils.parseNumber(investment)
+  discount = utils.parseNumber(discount)
+
+  const share = 1 - discount * years
+
+  return share > 0 ? investment / share : error.num
+}
+
+/**
  * Returns an equivalent interest rate for the growth of an investment.
  *
  * Category: Financial
@@ -1495,31 +2008,27 @@ export function SYD(cost, salvage, life, per) {
  * @returns
  */
 export function TBILLEQ(settlement, maturity, discount) {
-  settlement = utils.parseDate(settlement)
-  maturity = utils.parseDate(maturity)
+  const days = treasuryBillDays(settlement, maturity, discount)
+
+  if (days instanceof Error) {
+    return days
+  }
+
   discount = utils.parseNumber(discount)
+  const price = 100 - (100 * discount * days) / 360
 
-  if (utils.anyIsError(settlement, maturity, discount)) {
-    return error.value
-  }
-
-  // Return error if discount is lower than or equal to zero
-  if (discount <= 0) {
+  if (price <= 0) {
     return error.num
   }
 
-  // Return error if settlement is greater than maturity
-  if (settlement > maturity) {
-    return error.num
+  if (days <= 182) {
+    return (365 * discount) / (360 - discount * days)
   }
 
-  // Return error if maturity is more than one year after settlement
-  if (maturity - settlement > 365 * 24 * 60 * 60 * 1000) {
-    return error.num
-  }
+  // A bill of more than half a year is compared with a bond that pays a coupon in between
+  const years = Math.min(days, 365) / 365
 
-  // Return bond-equivalent yield
-  return (365 * discount) / (360 - discount * dateTime.DAYS360(settlement, maturity, false))
+  return (-2 * years + 2 * Math.sqrt(years * years - (2 * years - 1) * (1 - 100 / price))) / (2 * years - 1)
 }
 
 /**
@@ -1533,31 +2042,16 @@ export function TBILLEQ(settlement, maturity, discount) {
  * @returns
  */
 export function TBILLPRICE(settlement, maturity, discount) {
-  settlement = utils.parseDate(settlement)
-  maturity = utils.parseDate(maturity)
+  const days = treasuryBillDays(settlement, maturity, discount)
+
+  if (days instanceof Error) {
+    return days
+  }
+
   discount = utils.parseNumber(discount)
+  const price = 100 * (1 - (discount * days) / 360)
 
-  if (utils.anyIsError(settlement, maturity, discount)) {
-    return error.value
-  }
-
-  // Return error if discount is lower than or equal to zero
-  if (discount <= 0) {
-    return error.num
-  }
-
-  // Return error if settlement is greater than maturity
-  if (settlement > maturity) {
-    return error.num
-  }
-
-  // Return error if maturity is more than one year after settlement
-  if (maturity - settlement > 365 * 24 * 60 * 60 * 1000) {
-    return error.num
-  }
-
-  // Return bond-equivalent yield
-  return 100 * (1 - (discount * dateTime.DAYS360(settlement, maturity, false)) / 360)
+  return price > 0 ? price : error.num
 }
 
 /**
@@ -1571,31 +2065,15 @@ export function TBILLPRICE(settlement, maturity, discount) {
  * @returns
  */
 export function TBILLYIELD(settlement, maturity, pr) {
-  settlement = utils.parseDate(settlement)
-  maturity = utils.parseDate(maturity)
+  const days = treasuryBillDays(settlement, maturity, pr)
+
+  if (days instanceof Error) {
+    return days
+  }
+
   pr = utils.parseNumber(pr)
 
-  if (utils.anyIsError(settlement, maturity, pr)) {
-    return error.value
-  }
-
-  // Return error if price is lower than or equal to zero
-  if (pr <= 0) {
-    return error.num
-  }
-
-  // Return error if settlement is greater than maturity
-  if (settlement > maturity) {
-    return error.num
-  }
-
-  // Return error if maturity is more than one year after settlement
-  if (maturity - settlement > 365 * 24 * 60 * 60 * 1000) {
-    return error.num
-  }
-
-  // Return bond-equivalent yield
-  return ((100 - pr) * 360) / (pr * dateTime.DAYS360(settlement, maturity, false))
+  return ((100 - pr) / pr) * (360 / days)
 }
 
 /**
@@ -1751,4 +2229,110 @@ export function XNPV(rate, values, dates) {
   }
 
   return finiteOrNum(result)
+}
+
+/**
+ * Returns the yield on a security that pays periodic interest.
+ *
+ * Category: Financial
+ *
+ * @param {*} settlement The security's settlement date. The security settlement date is the date after the issue date when the security is traded to the buyer.
+ * @param {*} maturity The security's maturity date. The maturity date is the date when the security expires.
+ * @param {*} rate The security's annual coupon rate.
+ * @param {*} pr The security's price per $100 face value.
+ * @param {*} redemption The security's redemption value per $100 face value.
+ * @param {*} frequency The number of coupon payments per year. For annual payments, frequency = 1; for semiannual, frequency = 2; for quarterly, frequency = 4.
+ * @param {*} [basis] Optional. The type of day count basis to use.
+ * @returns
+ */
+export function YIELD(settlement, maturity, rate, pr, redemption, frequency, basis) {
+  basis = parseBasis(basis)
+  settlement = requiredDate(settlement)
+  maturity = requiredDate(maturity)
+  rate = requiredNumber(rate)
+  pr = requiredNumber(pr)
+  redemption = requiredNumber(redemption)
+  frequency = parseFrequency(frequency)
+
+  const invalid = utils.anyError(basis, settlement, maturity, rate, pr, redemption, frequency)
+  if (invalid) {
+    return invalid
+  }
+
+  if (rate < 0 || pr <= 0 || redemption <= 0) {
+    return error.num
+  }
+
+  const schedule = pricedSchedule(settlement, maturity, frequency, basis)
+
+  if (schedule instanceof Error) {
+    return schedule
+  }
+
+  if (schedule.count === 1) {
+    return finiteOrNum(lastCouponYield(schedule, rate, pr, redemption))
+  }
+
+  return yieldOfPayments(schedule, rate, pr + ((100 * rate) / frequency) * schedule.accrued, redemption)
+}
+
+/**
+ * Returns the annual yield for a discounted security.
+ *
+ * Category: Financial
+ *
+ * @param {*} settlement The security's settlement date. The security settlement date is the date after the issue date when the security is traded to the buyer.
+ * @param {*} maturity The security's maturity date. The maturity date is the date when the security expires.
+ * @param {*} pr The security's price per $100 face value.
+ * @param {*} redemption The security's redemption value per $100 face value.
+ * @param {*} [basis] Optional. The type of day count basis to use.
+ * @returns
+ */
+export function YIELDDISC(settlement, maturity, pr, redemption, basis) {
+  const years = yearsToMaturity(settlement, maturity, pr, redemption, basis)
+
+  if (years instanceof Error) {
+    return years
+  }
+
+  pr = utils.parseNumber(pr)
+  redemption = utils.parseNumber(redemption)
+
+  return (redemption - pr) / pr / years
+}
+
+/**
+ * Returns the annual yield of a security that pays interest at maturity.
+ *
+ * Category: Financial
+ *
+ * @param {*} settlement The security's settlement date. The security settlement date is the date after the issue date when the security is traded to the buyer.
+ * @param {*} maturity The security's maturity date. The maturity date is the date when the security expires.
+ * @param {*} issue The security's issue date.
+ * @param {*} rate The security's annual coupon rate.
+ * @param {*} pr The security's price per $100 face value.
+ * @param {*} [basis] Optional. The type of day count basis to use.
+ * @returns
+ */
+export function YIELDMAT(settlement, maturity, issue, rate, pr, basis) {
+  basis = parseBasis(basis)
+  settlement = requiredDate(settlement)
+  maturity = requiredDate(maturity)
+  issue = requiredDate(issue)
+  rate = requiredNumber(rate)
+  pr = requiredNumber(pr)
+
+  const invalid = utils.anyError(basis, settlement, maturity, issue, rate, pr)
+  if (invalid) {
+    return invalid
+  }
+
+  if (rate < 0 || pr <= 0 || issue >= settlement || settlement >= maturity) {
+    return error.num
+  }
+
+  const { toSettlement, toMaturity, left } = maturityFractions(settlement, maturity, issue, basis)
+  const paid = pr / 100 + toSettlement * rate
+
+  return (1 + toMaturity * rate - paid) / paid / left
 }

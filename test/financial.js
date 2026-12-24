@@ -23,27 +23,24 @@ describe('Financial', () => {
       1e-9
     )
     expect(financial.ACCRINT('2/2/2012', '3/30/2012', '12/4/2013', 0.1, 1000, 1, 1, true)).to.approximately(
-      183.58413132694938,
+      183.606557377049,
       1e-9
     )
     expect(financial.ACCRINT('2/2/2012', '3/30/2012', '12/4/2013', 0.1, 1000, 2, 1, true)).to.approximately(
-      183.58413132694938,
+      183.516483516484,
       1e-9
     )
     expect(financial.ACCRINT('2/2/2012', '3/30/2012', '12/4/2013', 0.1, 1000, 4, 1, true)).to.approximately(
-      183.58413132694938,
+      183.516483516484,
       1e-9
     )
-    expect(financial.ACCRINT('2/2/2012', '3/30/2012', '12/4/2013', 0.1, 1000, 1, 2, true)).to.approximately(
-      186.38888888888889,
-      1e-9
-    )
+    expect(financial.ACCRINT('2/2/2012', '3/30/2012', '12/4/2013', 0.1, 1000, 1, 2, true)).to.approximately(185, 1e-9)
     expect(financial.ACCRINT('2/2/2012', '3/30/2012', '12/4/2013', 0.1, 1000, 2, 2, true)).to.approximately(
-      186.38888888888889,
+      183.888888888889,
       1e-9
     )
     expect(financial.ACCRINT('2/2/2012', '3/30/2012', '12/4/2013', 0.1, 1000, 4, 2, true)).to.approximately(
-      186.38888888888889,
+      183.888888888889,
       1e-9
     )
     expect(financial.ACCRINT('2/2/2012', '3/30/2012', '12/4/2013', 0.1, 1000, 1, 3, true)).to.approximately(
@@ -51,11 +48,11 @@ describe('Financial', () => {
       1e-9
     )
     expect(financial.ACCRINT('2/2/2012', '3/30/2012', '12/4/2013', 0.1, 1000, 2, 3, true)).to.approximately(
-      183.83561643835617,
+      183.424657534247,
       1e-9
     )
     expect(financial.ACCRINT('2/2/2012', '3/30/2012', '12/4/2013', 0.1, 1000, 4, 3, true)).to.approximately(
-      183.83561643835617,
+      183.424657534247,
       1e-9
     )
     expect(financial.ACCRINT('2/2/2012', '3/30/2012', '12/4/2013', 0.1, 1000, 1, 4, true)).to.approximately(
@@ -83,15 +80,15 @@ describe('Financial', () => {
       1e-9
     )
     expect(financial.ACCRINT('2/2/2012', '3/30/2012', '12/4/2013', 0.1, 1000, 1, 1, false)).to.approximately(
-      183.58413132694938,
+      183.333333333333,
       1e-9
     )
     expect(financial.ACCRINT('2/2/2012', '3/30/2012', '12/4/2013', 0.1, 1000, 2, 1, false)).to.approximately(
-      183.58413132694938,
+      184.340659340659,
       1e-9
     )
     expect(financial.ACCRINT('2/2/2012', '3/30/2012', '12/4/2013', 0.1, 1000, 4, 1, false)).to.approximately(
-      183.58413132694938,
+      184.340659340659,
       1e-9
     )
     expect(financial.ACCRINT('2/2/2012', '3/30/2012', '12/4/2013', 0.1, 1000, 1, 2, false)).to.approximately(
@@ -143,15 +140,15 @@ describe('Financial', () => {
       1e-9
     )
     expect(financial.ACCRINT('2/2/2012', '12/4/2013', '3/30/2012', 0.1, 1000, 1, 1, true)).to.approximately(
-      15.573770491803279,
+      15.3873792948574,
       1e-9
-    ) // TODO :1e-9);
+    )
     expect(financial.ACCRINT('2/2/2012', '12/4/2013', '3/30/2012', 0.1, 1000, 2, 1, true)).to.approximately(
-      15.573770491803279,
+      15.8469945355191,
       1e-9
     )
     expect(financial.ACCRINT('2/2/2012', '12/4/2013', '3/30/2012', 0.1, 1000, 4, 1, true)).to.approximately(
-      15.573770491803279,
+      14.8351648351648,
       1e-9
     )
     expect(financial.ACCRINT('2/2/2012', '12/4/2013', '3/30/2012', 0.1, 1000, 1, 2, true)).to.approximately(
@@ -159,11 +156,11 @@ describe('Financial', () => {
       1e-9
     )
     expect(financial.ACCRINT('2/2/2012', '12/4/2013', '3/30/2012', 0.1, 1000, 2, 2, true)).to.approximately(
-      15.833333333333332,
+      14.4444444444444,
       1e-9
     )
     expect(financial.ACCRINT('2/2/2012', '12/4/2013', '3/30/2012', 0.1, 1000, 4, 2, true)).to.approximately(
-      15.833333333333332,
+      13.3333333333333,
       1e-9
     )
     expect(financial.ACCRINT('2/2/2012', '12/4/2013', '3/30/2012', 0.1, 1000, 1, 3, true)).to.approximately(
@@ -175,7 +172,7 @@ describe('Financial', () => {
       1e-9
     )
     expect(financial.ACCRINT('2/2/2012', '12/4/2013', '3/30/2012', 0.1, 1000, 4, 3, true)).to.approximately(
-      15.616438356164384,
+      15.2054794520548,
       1e-9
     )
     expect(financial.ACCRINT('2/2/2012', '12/4/2013', '3/30/2012', 0.1, 1000, 1, 4, true)).to.approximately(
@@ -195,23 +192,23 @@ describe('Financial', () => {
       1e-9
     )
     expect(financial.ACCRINT('2/2/2012', '12/4/2013', '3/30/2012', 0.1, 1000, 2, 0, false)).to.approximately(
-      16.11111111111111,
+      -83.8888888888889,
       1e-9
     )
     expect(financial.ACCRINT('2/2/2012', '12/4/2013', '3/30/2012', 0.1, 1000, 4, 0, false)).to.approximately(
-      16.11111111111111,
+      -133.888888888889,
       1e-9
     )
     expect(financial.ACCRINT('2/2/2012', '12/4/2013', '3/30/2012', 0.1, 1000, 1, 1, false)).to.approximately(
-      15.573770491803279,
+      15.3873792948574,
       1e-9
     )
     expect(financial.ACCRINT('2/2/2012', '12/4/2013', '3/30/2012', 0.1, 1000, 2, 1, false)).to.approximately(
-      15.573770491803279,
+      -84.1530054644809,
       1e-9
     )
     expect(financial.ACCRINT('2/2/2012', '12/4/2013', '3/30/2012', 0.1, 1000, 4, 1, false)).to.approximately(
-      15.573770491803279,
+      -135.164835164835,
       1e-9
     )
     expect(financial.ACCRINT('2/2/2012', '12/4/2013', '3/30/2012', 0.1, 1000, 1, 2, false)).to.approximately(
@@ -219,11 +216,11 @@ describe('Financial', () => {
       1e-9
     )
     expect(financial.ACCRINT('2/2/2012', '12/4/2013', '3/30/2012', 0.1, 1000, 2, 2, false)).to.approximately(
-      15.833333333333332,
+      -85.5555555555556,
       1e-9
     )
     expect(financial.ACCRINT('2/2/2012', '12/4/2013', '3/30/2012', 0.1, 1000, 4, 2, false)).to.approximately(
-      15.833333333333332,
+      -136.666666666667,
       1e-9
     )
     expect(financial.ACCRINT('2/2/2012', '12/4/2013', '3/30/2012', 0.1, 1000, 1, 3, false)).to.approximately(
@@ -231,11 +228,11 @@ describe('Financial', () => {
       1e-9
     )
     expect(financial.ACCRINT('2/2/2012', '12/4/2013', '3/30/2012', 0.1, 1000, 2, 3, false)).to.approximately(
-      15.616438356164384,
+      -84.3835616438356,
       1e-9
     )
     expect(financial.ACCRINT('2/2/2012', '12/4/2013', '3/30/2012', 0.1, 1000, 4, 3, false)).to.approximately(
-      15.616438356164384,
+      -134.794520547945,
       1e-9
     )
     expect(financial.ACCRINT('2/2/2012', '12/4/2013', '3/30/2012', 0.1, 1000, 1, 4, false)).to.approximately(
@@ -243,11 +240,11 @@ describe('Financial', () => {
       1e-9
     )
     expect(financial.ACCRINT('2/2/2012', '12/4/2013', '3/30/2012', 0.1, 1000, 2, 4, false)).to.approximately(
-      16.11111111111111,
+      -83.8888888888889,
       1e-9
     )
     expect(financial.ACCRINT('2/2/2012', '12/4/2013', '3/30/2012', 0.1, 1000, 4, 4, false)).to.approximately(
-      16.11111111111111,
+      -133.888888888889,
       1e-9
     )
     expect(financial.ACCRINT('2/2/2012', '12/4/2013', '2/1/2012', 0.1, 1000, 4, 4, false)).to.equal(error.num)
@@ -455,7 +452,7 @@ describe('Financial', () => {
     })
 
     it('should throw an error if maturity is earlier than settlement', () => {
-      expect(financial.DISC('01/04/2023', '01/03/2023', 99.71275, 100, 1)).to.equal(error.value)
+      expect(financial.DISC('01/04/2023', '01/03/2023', 99.71275, 100, 1)).to.equal(error.num)
     })
   })
 
@@ -779,7 +776,7 @@ describe('Financial', () => {
     })
 
     it('should throw an error if maturity is earlier than settlement', () => {
-      expect(financial.PRICEDISC('01/05/2023', '01/04/2023', 0.038, 100, 1)).to.equal(error.value)
+      expect(financial.PRICEDISC('01/05/2023', '01/04/2023', 0.038, 100, 1)).to.equal(error.num)
     })
   })
 
@@ -841,7 +838,7 @@ describe('Financial', () => {
   })
 
   it('TBILLEQ', () => {
-    expect(financial.TBILLEQ('03/31/2008', '06/01/2008', 0.0914)).to.approximately(0.09412721351734614, 1e-9)
+    expect(financial.TBILLEQ('03/31/2008', '06/01/2008', 0.0914)).to.approximately(0.09415149356594302, 1e-9)
     expect(financial.TBILLEQ('invalid date', '06/01/2008', 0.0914)).to.equal(error.value)
     expect(financial.TBILLEQ('03/31/2008', '06/01/2008', 0)).to.equal(error.num)
     expect(financial.TBILLEQ('09/31/2008', '06/01/2008', 0.0914)).to.equal(error.num)
@@ -849,7 +846,7 @@ describe('Financial', () => {
   })
 
   it('TBILLPRICE', () => {
-    expect(financial.TBILLPRICE('03/31/2008', '06/01/2008', 0.0914)).to.approximately(98.45127777777778, 1e-9)
+    expect(financial.TBILLPRICE('03/31/2008', '06/01/2008', 0.0914)).to.approximately(98.42588888888889, 1e-9)
     expect(financial.TBILLPRICE('invalid date', '06/01/2008', 0.0914)).to.equal(error.value)
     expect(financial.TBILLPRICE('03/31/2008', '06/01/2008', 0)).to.equal(error.num)
     expect(financial.TBILLPRICE('09/31/2008', '06/01/2008', 0.0914)).to.equal(error.num)
@@ -858,7 +855,7 @@ describe('Financial', () => {
 
   it('TBILLYIELD', () => {
     expect(financial.TBILLYIELD('03/31/2008', '06/01/2008', 98.45127777777778)).to.approximately(
-      0.09283779963354702,
+      0.0913404157684898,
       1e-9
     )
     expect(financial.TBILLYIELD('invalid date', '06/01/2008', 0.0914)).to.equal(error.value)
@@ -967,5 +964,115 @@ describe('Financial', () => {
     ).to.approximately(7.389, 1e-3)
     expect(financial.NPV(0.1, flows)).to.be.a('number')
     expect(Date.now() - started).to.be.below(10000)
+  })
+
+  describe('bonds and bills', () => {
+    const close = (actual, expected) => expect(actual).to.approximately(expected, 1e-9)
+
+    // Dates as serial numbers, results of Excel 16
+    it('coupon schedules', () => {
+      // 2020-01-15 to 2025-08-31, 2028-02-28 to 2032-02-29
+      expect(financial.COUPDAYS(43845, 45900, 2, 1)).to.equal(184)
+      expect(financial.COUPDAYS(46811, 48273, 4, 1)).to.equal(90)
+      expect(financial.COUPDAYSNC(43845, 45900, 2, 4)).to.equal(44)
+      // 2024-02-29 to 2026-08-31
+      expect(financial.COUPDAYBS(45351, 46265, 2)).to.equal(0)
+      // 1900-03-15 to 1901-02-28
+      expect(financial.COUPPCD(75, 425, 2, 1)).to.equal(59)
+      // 2011-01-25 to 2011-11-15: the examples of Microsoft's documentation
+      expect(financial.COUPDAYBS(40568, 40862, 2, 1)).to.equal(71)
+      expect(financial.COUPDAYSNC(40568, 40862, 2, 1)).to.equal(110)
+      expect(financial.COUPNCD(40568, 40862, 2, 1)).to.equal(40678)
+      expect(financial.COUPPCD('2011-01-25', '2011-11-15', 2, 1)).to.equal(40497)
+      expect(financial.COUPNUM(39107, 39767, 2, 1)).to.equal(4)
+    })
+
+    it('coupon functions refuse logical values, missing arguments and settlements from maturity on', () => {
+      expect(financial.COUPNUM(39107, 39767, true)).to.equal(error.value)
+      expect(financial.COUPNUM(39107, 39767)).to.equal(error.na)
+      expect(financial.COUPNUM('', 39767, 2)).to.equal(error.value)
+      expect(financial.COUPNUM(39767, 39767, 2)).to.equal(error.num)
+      expect(financial.COUPNUM(error.ref, 39767, 2)).to.equal(error.ref)
+    })
+
+    it('PRICE and YIELD', () => {
+      // 2008-02-15 to 2017-11-15
+      close(financial.PRICE(39493, 43054, 0.0575, 0.065, 100, 1, 2), 94.673836367238)
+      close(financial.YIELD(39493, 43054, 0.0575, 95.04287, 100, 1, 2), 0.06446011319593671)
+      // one coupon left, 2024-12-30 to 2024-12-31
+      close(financial.YIELD(45656, 45657, 0.0575, 95, 100, 1, 2), 18.2236853704018)
+      expect(financial.PRICE(39493, 43054, 0.0575, 0.065, 0, 1, 2)).to.equal(error.num)
+      expect(financial.YIELD(39493, 43054, 0.0575, 0, 100, 1, 2)).to.equal(error.num)
+    })
+
+    it('YIELD finds the yield of any price', () => {
+      for (const yld of [0, 1e-6, 0.05, 0.9, 3]) {
+        for (const basis of [0, 1, 2, 3, 4]) {
+          const price = financial.PRICE(39493, 43054, 0.0575, yld, 100, 2, basis)
+          expect(financial.YIELD(39493, 43054, 0.0575, price, 100, 2, basis)).to.approximately(yld, 1e-9)
+        }
+      }
+    })
+
+    it('DURATION and MDURATION', () => {
+      close(financial.DURATION(39493, 43054, 0.08, 0.09, 1, 2), 6.890389305479629)
+      close(financial.MDURATION(39493, 43054, 0.08, 0.09, 1, 2), 6.890389305479629 / 1.09)
+      expect(financial.DURATION(39493, 43054, -0.08, 0.09, 1, 2)).to.equal(error.num)
+    })
+
+    it('ACCRINT and ACCRINTM', () => {
+      // issued 2019-05-17, first interest 2021-03-15, settled 2020-11-02
+      close(financial.ACCRINT(43602, 44270, 44137, 0.0625, 1000, 1, 1, true), 91.4678306759488)
+      close(financial.ACCRINT(43602, 44270, 44137, 0.0625, 1000, 2, 0, false), 28.645833333333336)
+      expect(financial.ACCRINT(43602, 44270, 44137, 0.0625, 1000, 2, 0, 'TRUE')).to.equal(error.value)
+      // the example of Microsoft's documentation, 75 days of 365
+      close(financial.ACCRINTM(39539, 39614, 0.1, 1000, 3), 1000 * 0.1 * (75 / 365))
+      close(financial.ACCRINTM(39539, 39614, 0.1, undefined, 3), 1000 * 0.1 * (75 / 365))
+    })
+
+    it('securities sold at a discount or paid at maturity', () => {
+      // 2008-02-16 to 2008-03-01, 14 days
+      close(financial.YIELDDISC(39494, 39508, 99.795, 100, 2), (0.205 / 99.795) * (360 / 14))
+      close(financial.INTRATE(39493, 39583, 1000000, 1014420, 2), 0.05768)
+      close(financial.RECEIVED(39493, 39583, 1000000, 0.0575, 2), 1000000 / (1 - (0.0575 * 90) / 360))
+      close(financial.PRICEMAT(39494, 39508, 39397, 0.061, 0.061, 1), 99.99621593343134)
+      close(financial.YIELDMAT(39494, 39508, 39397, 0.0625, 100.0123, 1), 0.05831741298037647)
+      expect(financial.RECEIVED(39493, 39583, 1000000, 5, 2)).to.equal(error.num)
+      expect(financial.INTRATE(39493, 39583, true, 1014420, 2)).to.equal(error.value)
+    })
+
+    it('Treasury bills of more than half a year', () => {
+      // 2007-06-01 to 2008-06-01
+      close(financial.TBILLEQ(39234, 39600, 0.05), 0.05285727770682813)
+      expect(financial.TBILLEQ(39234, 39601, 0.05)).to.equal(error.num)
+      expect(financial.TBILLPRICE(39234, 39600, 1)).to.equal(error.num)
+    })
+
+    it('odd first periods', () => {
+      const price = (maturity, first) => financial.ODDFPRICE(39763, maturity, 39736, first, 0.0785, 0.0625, 100, 2, 1)
+      // the example of Microsoft's documentation, settled 2008-11-11, issued 2008-10-15
+      expect(price(44256, 39873)).to.approximately(113.597717, 1e-6)
+      expect(financial.ODDFYIELD(39763, 44256, 39736, 39873, 0.0575, 84.5, 100, 2, 0)).to.approximately(
+        0.077245542,
+        1e-9
+      )
+      // the first coupon has to be a coupon date of the maturity
+      expect(price(44256, 39874)).to.equal(error.num)
+      expect(price(44377, 40177)).to.equal(error.num)
+      expect(price(44074, 39872)).to.be.above(100)
+    })
+
+    it('odd last periods', () => {
+      // settled 2008-02-07, matures 2008-06-15, last interest 2007-10-15
+      const price = (basis) => financial.ODDLPRICE(39485, 39614, 39370, 0.0375, 0.0405, 100, 2, basis)
+      const coupon = 1.875
+      const expected = (100 + coupon * (1 + 61 / 183)) / (1 + (0.0405 / 2) * (129 / 183)) - (coupon * 115) / 183
+      close(price(1), expected)
+      expect(price(2)).to.equal(price(1))
+      expect(price(3)).to.equal(price(1))
+      close(financial.ODDLYIELD(39485, 39614, 39370, 0.0375, price(0), 100, 2, 0), 0.0405)
+      expect(price(false)).to.equal(error.value)
+      expect(financial.ODDLPRICE(39485, 39614, undefined, 0.0375, 0.0405, 100, 2, 0)).to.equal(error.na)
+    })
   })
 })

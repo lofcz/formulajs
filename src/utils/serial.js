@@ -51,7 +51,11 @@ export function parseSerial(value) {
     return 0
   }
 
-  if (value !== '' && !(value instanceof Date) && !(value instanceof Error) && !isNaN(value)) {
+  if (typeof value === 'string' && value.trim() === '') {
+    return error.value
+  }
+
+  if (!(value instanceof Date) && !(value instanceof Error) && !isNaN(value)) {
     const serial = Math.floor(Number(value))
 
     return serial < 0 || serial > MAX_SERIAL ? error.num : serial

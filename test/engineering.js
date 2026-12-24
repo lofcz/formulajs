@@ -246,6 +246,9 @@ describe('Engineering', () => {
   })
 
   it('IMAGINARY', () => {
+    expect(engineering.IMAGINARY('1e-3-2i')).to.equal(-2)
+    expect(engineering.IMAGINARY('1e+5+2i')).to.equal(2)
+    expect(engineering.IMAGINARY('3-1.5E-7i')).to.equal(-1.5e-7)
     expect(engineering.IMAGINARY('3+4i')).to.equal(4)
     expect(engineering.IMAGINARY('i')).to.equal(1)
     expect(engineering.IMAGINARY('+i')).to.equal('+1')
@@ -264,7 +267,7 @@ describe('Engineering', () => {
     expect(engineering.IMARGUMENT('2i')).to.equal(Math.PI / 2)
     expect(engineering.IMARGUMENT('-2i')).to.equal(-Math.PI / 2)
     expect(engineering.IMARGUMENT('2')).to.equal(0)
-    expect(engineering.IMARGUMENT('-2')).to.equal(-Math.PI)
+    expect(engineering.IMARGUMENT('-2')).to.equal(Math.PI)
     expect(engineering.IMARGUMENT('-1+2i')).to.approximately(2.0344439357957027, 1e-9)
     expect(engineering.IMARGUMENT('-1-2i')).to.approximately(-2.0344439357957027, 1e-9)
   })
@@ -328,6 +331,8 @@ describe('Engineering', () => {
   })
 
   it('IMLN', () => {
+    expect(engineering.IMREAL(engineering.IMLN('-2'))).to.approximately(0.6931471805599453, 1e-9)
+    expect(engineering.IMAGINARY(engineering.IMLN('-2'))).to.approximately(3.141592653589793, 1e-9)
     const im = engineering.IMLN('3+4i')
     expect(engineering.IMREAL(im)).to.approximately(1.6094379124341003, 1e-9)
     expect(engineering.IMAGINARY(im)).to.approximately(0.9272952180016122, 1e-9)
@@ -335,6 +340,8 @@ describe('Engineering', () => {
   })
 
   it('IMLOG10', () => {
+    expect(engineering.IMREAL(engineering.IMLOG10('-2'))).to.approximately(0.3010299956639812, 1e-9)
+    expect(engineering.IMAGINARY(engineering.IMLOG10('-2'))).to.approximately(1.3643763538418412, 1e-9)
     const im = engineering.IMLOG10('3+4i')
     expect(engineering.IMREAL(im)).to.approximately(0.6989700043360187, 1e-9)
     expect(engineering.IMAGINARY(im)).to.approximately(0.4027191962733731, 1e-9)
@@ -342,6 +349,8 @@ describe('Engineering', () => {
   })
 
   it('IMLOG2', () => {
+    expect(engineering.IMREAL(engineering.IMLOG2('-2'))).to.approximately(1, 1e-9)
+    expect(engineering.IMAGINARY(engineering.IMLOG2('-2'))).to.approximately(4.532360141827194, 1e-9)
     const im = engineering.IMLOG2('3+4i')
     expect(engineering.IMREAL(im)).to.approximately(2.321928094887362, 1e-9)
     expect(engineering.IMAGINARY(im)).to.approximately(1.3378042124509761, 1e-9)
@@ -365,6 +374,9 @@ describe('Engineering', () => {
   })
 
   it('IMREAL', () => {
+    expect(engineering.IMREAL('1.2246467991473532e-16+2i')).to.equal(1.2246467991473532e-16)
+    expect(engineering.IMREAL('1e-3-2i')).to.equal(0.001)
+    expect(engineering.IMREAL('1e+5+2i')).to.equal(100000)
     expect(engineering.IMREAL('6-9i')).to.equal(6)
     expect(engineering.IMREAL('i')).to.equal(0)
     expect(engineering.IMREAL('+i')).to.equal(0)
@@ -412,6 +424,8 @@ describe('Engineering', () => {
   })
 
   it('IMSQRT', () => {
+    expect(engineering.IMREAL(engineering.IMSQRT('-4'))).to.approximately(0, 1e-9)
+    expect(engineering.IMAGINARY(engineering.IMSQRT('-4'))).to.approximately(2, 1e-9)
     const im = engineering.IMSQRT('1+i')
     expect(engineering.IMREAL(im)).to.approximately(1.0986841134678098, 1e-9)
     expect(engineering.IMAGINARY(im)).to.approximately(0.45508986056222733, 1e-9)

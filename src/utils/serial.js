@@ -1,5 +1,5 @@
 import * as error from './error.js'
-import { parseDate } from './common.js'
+import { toNumber } from './convert.js'
 
 // Serial numbers of the 1900 date system: 1 is 1900-01-01 and 60 is 1900-02-29, a day Excel counts although
 // 1900 was no leap year. Calendar arithmetic on them needs no Date object and no time zone.
@@ -43,25 +43,13 @@ export function isLastDayOfMonth(serial) {
 
 /** Serial number of the day a date argument stands for: a number, a Date or a text. */
 export function parseSerial(value) {
-  if (typeof value === 'boolean') {
-    return error.value
+  const number = typeof value === 'boolean' ? error.value : toNumber(value)
+
+  if (number instanceof Error) {
+    return number
   }
 
-  if (value === undefined || value === null) {
-    return 0
-  }
+  const serial = Math.floor(number)
 
-  if (typeof value === 'string' && value.trim() === '') {
-    return error.value
-  }
-
-  if (!(value instanceof Date) && !(value instanceof Error) && !isNaN(value)) {
-    const serial = Math.floor(Number(value))
-
-    return serial < 0 || serial > MAX_SERIAL ? error.num : serial
-  }
-
-  const date = value instanceof Error ? value : parseDate(value)
-
-  return date instanceof Error ? date : serialFromDate(date.getFullYear(), date.getMonth() + 1, date.getDate())
+  return serial < 0 || serial > MAX_SERIAL ? error.num : serial
 }

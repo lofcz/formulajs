@@ -904,7 +904,8 @@ describe('Financial', () => {
     expect(financial.TBILLEQ('03/31/2008', '06/01/2008', 0.0914)).to.approximately(0.09415149356594302, 1e-9)
     expect(financial.TBILLEQ('invalid date', '06/01/2008', 0.0914)).to.equal(error.value)
     expect(financial.TBILLEQ('03/31/2008', '06/01/2008', 0)).to.equal(error.num)
-    expect(financial.TBILLEQ('09/31/2008', '06/01/2008', 0.0914)).to.equal(error.num)
+    expect(financial.TBILLEQ('10/01/2008', '06/01/2008', 0.0914)).to.equal(error.num)
+    expect(financial.TBILLEQ('09/31/2008', '06/01/2008', 0.0914)).to.equal(error.value)
     expect(financial.TBILLEQ('03/31/2008', '06/01/2009', 0.0914)).to.equal(error.num)
   })
 
@@ -912,7 +913,7 @@ describe('Financial', () => {
     expect(financial.TBILLPRICE('03/31/2008', '06/01/2008', 0.0914)).to.approximately(98.42588888888889, 1e-9)
     expect(financial.TBILLPRICE('invalid date', '06/01/2008', 0.0914)).to.equal(error.value)
     expect(financial.TBILLPRICE('03/31/2008', '06/01/2008', 0)).to.equal(error.num)
-    expect(financial.TBILLPRICE('09/31/2008', '06/01/2008', 0.0914)).to.equal(error.num)
+    expect(financial.TBILLPRICE('10/01/2008', '06/01/2008', 0.0914)).to.equal(error.num)
     expect(financial.TBILLPRICE('03/31/2008', '06/01/2009', 0.0914)).to.equal(error.num)
   })
 
@@ -923,7 +924,7 @@ describe('Financial', () => {
     )
     expect(financial.TBILLYIELD('invalid date', '06/01/2008', 0.0914)).to.equal(error.value)
     expect(financial.TBILLYIELD('03/31/2008', '06/01/2008', 0)).to.equal(error.num)
-    expect(financial.TBILLYIELD('09/31/2008', '06/01/2008', 0.0914)).to.equal(error.num)
+    expect(financial.TBILLYIELD('10/01/2008', '06/01/2008', 0.0914)).to.equal(error.num)
     expect(financial.TBILLYIELD('03/31/2008', '06/01/2009', 0.0914)).to.equal(error.num)
   })
 

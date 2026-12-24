@@ -1,5 +1,6 @@
 import * as error from './error.js'
 import * as evalExpression from './criteria-eval.js'
+import { toNumber } from './convert.js'
 import { serialToDate } from './date.js'
 
 // Arrays
@@ -241,6 +242,19 @@ export function anyIsError() {
   return false
 }
 
+/** Returns the result of a calculation, or the error object of a formula that it throws. */
+export function catchError(calculate) {
+  try {
+    return calculate()
+  } catch (thrown) {
+    if (Object.values(error).includes(thrown)) {
+      return thrown
+    }
+
+    throw thrown
+  }
+}
+
 // Numbers
 export function cleanFloat(number) {
   const power = 1e14
@@ -271,6 +285,15 @@ export function numbersIn(values) {
 /** Whole part of a parsed number, which may be an error. */
 export function truncate(number) {
   return number instanceof Error ? number : Math.trunc(number)
+}
+
+/** A value as an array of rows: a single value is one cell, a flat array one row. */
+export function toRows(values) {
+  if (!Array.isArray(values)) {
+    return [[values]]
+  }
+
+  return values.length > 0 && Array.isArray(values[0]) ? values : [values]
 }
 
 // Parsers
@@ -368,24 +391,17 @@ export function parseMatrix(matrix) {
   return matrix
 }
 
-export function parseNumber(string) {
-  if (string instanceof Error) {
-    return string
-  }
-
-  if (string === undefined || string === null) {
+export function parseNumber(value) {
+  if (value === undefined || value === null) {
     return 0
   }
 
-  if (typeof string === 'boolean') {
-    string = +string
+  // A number that is none is no valid argument, whereas one without bounds is left to the caller
+  if (typeof value === 'number') {
+    return Number.isNaN(value) ? error.value : value
   }
 
-  if (!isNaN(string) && string !== '') {
-    return parseFloat(string)
-  }
-
-  return error.value
+  return Array.isArray(value) && value.length === 1 ? parseNumber(value[0]) : toNumber(value)
 }
 
 export function parseNumberArray(arr) {

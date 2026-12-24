@@ -442,6 +442,12 @@ describe('Utils => Common', () => {
       expect(utils.parseNumber(2)).to.equal(2)
       expect(utils.parseNumber(error.na)).to.equal(error.na)
       expect(utils.parseNumber('text')).to.equal(error.value)
+      expect(utils.parseNumber(NaN)).to.equal(error.value)
+      expect(utils.parseNumber('0x10')).to.equal(error.value)
+      expect(utils.parseNumber(' ')).to.equal(error.value)
+      expect(utils.parseNumber('5%')).to.equal(0.05)
+      expect(utils.parseNumber('-1,000.5')).to.equal(-1000.5)
+      expect(utils.parseNumber('2008-06-01')).to.equal(39600)
     })
 
     it('parseNumberArray', () => {

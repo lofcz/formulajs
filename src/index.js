@@ -1,5 +1,7 @@
-import * as errors from './utils/error.js'
+import * as convert from './utils/convert.js'
+import * as criteria from './utils/criteria.js'
 import * as date from './utils/date.js'
+import * as errors from './utils/error.js'
 import * as symbols from './utils/symbol.js'
 
 export * from './compatibility.js'
@@ -14,4 +16,4 @@ export * from './math-trig.js'
 export * from './statistical.js'
 export * from './text.js'
 
-export const utils = { errors, symbols, date }
+export const utils = { convert, criteria, date, errors, symbols }

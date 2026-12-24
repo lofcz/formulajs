@@ -1,7 +1,6 @@
 import * as error from './utils/error.js'
 import * as utils from './utils/common.js'
-import { parseValueText } from './utils/convert.js'
-import { makeCriteria } from './utils/criteria.js'
+import { databaseCriterion } from './utils/criteria.js'
 
 // The database is a range whose first row holds the labels of the fields. The criteria are a range of labels above
 // rows of conditions: the conditions of a row have to be met together, one of the rows is enough, and an empty row
@@ -63,26 +62,6 @@ function fieldIndex(header, field, optional) {
     throw error.value
   }
   return index
-}
-
-/** Predicate for one cell of the criteria, or null for an empty one. */
-function databaseCriterion(value) {
-  if (typeof value === 'string') {
-    const text = value
-    if (text === '') {
-      return null
-    }
-    const hasOperator = /^(<=|>=|<>|<|>|=)/.test(text)
-    if (!hasOperator && parseValueText(text) === undefined) {
-      const upper = text.trim().toUpperCase()
-      if (upper !== 'TRUE' && upper !== 'FALSE') {
-        // Plain text: "begins with".
-        return makeCriteria(`${text}*`)
-      }
-    }
-    return makeCriteria(text)
-  }
-  return makeCriteria(value)
 }
 
 function constantCriterion(value) {

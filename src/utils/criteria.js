@@ -131,3 +131,23 @@ export function makeCriteria(criteria) {
   const lower = rhs.toLowerCase()
   return (v) => typeof v === 'string' && compare(v.toLowerCase(), lower, op)
 }
+
+/** Build a predicate for a cell of the criteria of a database, or null for an empty one. */
+export function databaseCriterion(value) {
+  if (typeof value === 'string') {
+    const text = value
+    if (text === '') {
+      return null
+    }
+    const hasOperator = /^(<=|>=|<>|<|>|=)/.test(text)
+    if (!hasOperator && parseValueText(text) === undefined) {
+      const upper = text.trim().toUpperCase()
+      if (upper !== 'TRUE' && upper !== 'FALSE') {
+        // Plain text: "begins with".
+        return makeCriteria(`${text}*`)
+      }
+    }
+    return makeCriteria(text)
+  }
+  return makeCriteria(value)
+}

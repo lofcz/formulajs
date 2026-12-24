@@ -1,7 +1,7 @@
 import { describe, expect, it } from '@rstest/core'
 
 import * as error from '../../src/utils/error.js'
-import { makeCriteria } from '../../src/utils/criteria.js'
+import { databaseCriterion, makeCriteria } from '../../src/utils/criteria.js'
 
 const CELLS = [null, '', 0, 5, '5', 5.0000000000000009, 12, 'apple', 'Apple pie', 'a~b', true, false, error.na]
 
@@ -37,5 +37,23 @@ describe('makeCriteria', () => {
     expect(matching('false')).to.deep.equal([11])
     expect(matching('#N/A')).to.deep.equal([12])
     expect(matching(error.na)).to.deep.equal([12])
+  })
+})
+
+describe('databaseCriterion', () => {
+  it('matches the texts that begin with a text without an operator', () => {
+    expect(['Apple', 'apple pie', 'An apple', null].map(databaseCriterion('Apple'))).to.deep.equal([
+      true,
+      true,
+      false,
+      false
+    ])
+    expect(['Apple', 'apple pie'].map(databaseCriterion('=Apple'))).to.deep.equal([true, false])
+    expect([5, 50, '5'].map(databaseCriterion('5'))).to.deep.equal([true, false, true])
+    expect([true, 'true story'].map(databaseCriterion('TRUE'))).to.deep.equal([true, false])
+  })
+
+  it('is null for an empty condition', () => {
+    expect(databaseCriterion('')).to.equal(null)
   })
 })

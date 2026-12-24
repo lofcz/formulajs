@@ -133,16 +133,21 @@ export function poissonDensity(x, mean) {
 
 /** Γ(n+1) / (Γ(x+1)·Γ(n-x+1)) · p^x · q^(n-x), for real 0 <= x <= n, q = 1-p. */
 export function binomialDensity(x, n, p, q) {
-  if (x < 0 || x > n) return 0
+  return binomialTerm(x, n - x, p, q)
+}
+
+// The same from the numbers of successes and of failures, as a failure may be lost in the sum of both
+function binomialTerm(x, y, p, q) {
+  if (x < 0 || y < 0) return 0
   if (p === 0) return x === 0 ? 1 : 0
-  if (q === 0) return x === n ? 1 : 0
+  if (q === 0) return y === 0 ? 1 : 0
+  const n = x + y
   if (x === 0) {
     return n === 0 ? 1 : Math.exp(p < 0.1 ? -deviance(n, n * q) - n * p : n * Math.log(q))
   }
-  if (x === n) {
+  if (y === 0) {
     return Math.exp(q < 0.1 ? -deviance(n, n * p) - n * q : n * Math.log(p))
   }
-  const y = n - x
   return (
     Math.exp(stirlingError(n) - stirlingError(x) - stirlingError(y) - deviance(x, n * p) - deviance(y, n * q)) *
     Math.sqrt(n / (2 * Math.PI * x * y))
@@ -208,11 +213,11 @@ export function gammaTails(a, x) {
 export function betaDensity(x, y, a, b) {
   if ((x === 0 && a < 1) || (y === 0 && b < 1)) return Infinity
   if (a < 1 && b < 1) {
-    return (binomialDensity(a, a + b, x, y) * a * b) / ((a + b) * x * y)
+    return (binomialTerm(a, b, x, y) * a * b) / ((a + b) * x * y)
   }
-  if (a < 1) return (a / x) * binomialDensity(a, a + b - 1, x, y)
-  if (b < 1) return (b / y) * binomialDensity(a - 1, a - 1 + b, x, y)
-  return (a + b - 1) * binomialDensity(a - 1, a + b - 2, x, y)
+  if (a < 1) return (a / x) * binomialTerm(a, b - 1, x, y)
+  if (b < 1) return (b / y) * binomialTerm(a - 1, b, x, y)
+  return (a + b - 1) * binomialTerm(a - 1, b - 1, x, y)
 }
 
 // Continued fraction for the incomplete beta (modified Lentz).
@@ -255,7 +260,7 @@ function betaFraction(x, a, b) {
 export function betaTails(x, y, a, b) {
   if (x <= 0) return { lower: 0, upper: 1 }
   if (y <= 0) return { lower: 1, upper: 0 }
-  const front = (binomialDensity(a, a + b, x, y) * a * b) / (a + b)
+  const front = (binomialTerm(a, b, x, y) * a * b) / (a + b)
   if (x < (a + 1) / (a + b + 2)) {
     const lower = Math.min(1, (front * betaFraction(x, a, b)) / a)
     return { lower, upper: 1 - lower }
@@ -309,7 +314,7 @@ export function gammaQuantile(p, a, upper) {
 }
 
 function betaDensityRaw(x, y, a, b) {
-  return (binomialDensity(a, a + b, x, y) * a * b) / ((a + b) * x * y)
+  return (binomialTerm(a, b, x, y) * a * b) / ((a + b) * x * y)
 }
 
 /**

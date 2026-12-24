@@ -98,6 +98,9 @@ describe('Statistical', () => {
     expect(statistical.BETA.DIST(1 / 52, 0.4, 9.6, true)).to.approximately(0.5406016379941343, 1e-9)
     expect(statistical.BETA.DIST(2, 8, 10)).to.equal(error.na)
     expect(statistical.BETA.DIST(2, 8, 'invalid', 1, 3)).to.equal(error.value)
+    // x^(a-1) a for b = 1
+    expect(statistical.BETA.DIST(0.0001, 0.2, 1, false) / (0.2 * 0.0001 ** -0.8)).to.approximately(1, 1e-13)
+    expect(statistical.BETA.DIST(0.9, 1, 0.3, false) / (0.3 * 0.1 ** -0.7)).to.approximately(1, 1e-13)
   })
 
   it('BETA.INV', () => {

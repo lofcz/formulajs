@@ -1,5 +1,6 @@
 import * as error from './error.js'
 import { parseDateTimeText } from './date-text.js'
+import { getLocale } from './locale.js'
 import { MIN_NORMAL } from './rounding.js'
 import { serialFromDate } from './serial.js'
 
@@ -12,7 +13,7 @@ const MAX_PLAIN_LENGTH = 20
  * The text Excel makes of a number in a formula: 15 significant digits in plain decimal form, or in scientific
  * form when the plain one, without its sign, is longer than 20 characters.
  */
-export function numberToText(number) {
+export function numberToText(number, decimal = getLocale().separators.decimal) {
   if (!Number.isFinite(number)) {
     return Number.isNaN(number) ? error.value : error.num
   }
@@ -31,18 +32,20 @@ export function numberToText(number) {
   const plainLength = exponent < 0 ? 1 - exponent + digits.length : exponent + 1
 
   if (plainLength > MAX_PLAIN_LENGTH) {
-    const mantissa = digits.length > 1 ? digits[0] + '.' + digits.slice(1) : digits
+    const mantissa = digits.length > 1 ? digits[0] + decimal + digits.slice(1) : digits
 
     return sign + mantissa + (exponent < 0 ? 'E-' : 'E+') + String(Math.abs(exponent)).padStart(2, '0')
   }
 
   if (exponent < 0) {
-    return sign + '0.' + '0'.repeat(-exponent - 1) + digits
+    return sign + '0' + decimal + '0'.repeat(-exponent - 1) + digits
   }
 
   const whole = exponent + 1
 
-  return sign + (digits.length > whole ? digits.slice(0, whole) + '.' + digits.slice(whole) : digits.padEnd(whole, '0'))
+  return (
+    sign + (digits.length > whole ? digits.slice(0, whole) + decimal + digits.slice(whole) : digits.padEnd(whole, '0'))
+  )
 }
 
 /**
@@ -108,6 +111,12 @@ export function parseNumericText(text) {
 
 /** Reads a number, a date or a time, or returns undefined. */
 export function parseValueText(text) {
+  const { readText } = getLocale()
+
+  if (readText) {
+    return readText(text)?.value
+  }
+
   const number = parseNumericText(text)
 
   if (number !== undefined) {

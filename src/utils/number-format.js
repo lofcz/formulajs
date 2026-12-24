@@ -5,6 +5,7 @@
  * Numbers are laid out from their 15 significant decimal digits, never from binary arithmetic, so scaling (percent,
  * thousands) and rounding are exact.
  */
+import { getLocale } from './locale.js'
 import {
   localeNames,
   localeOfTag,
@@ -1113,8 +1114,6 @@ export function describeFormat(code) {
   return { ...describeDateSection(section), percent: section.tokens.some((x) => x.t === 'percent') }
 }
 
-const DEFAULT_SEPARATORS = { decimal: '.', group: ',' }
-
 /**
  * A value shown with a format code: { text, color, fill }.
  *
@@ -1123,17 +1122,18 @@ const DEFAULT_SEPARATORS = { decimal: '.', group: ',' }
  * - color is as the code writes it, "Red" or "Color12", or null.
  * - fill is { index, char }: the place in text that char fills up to the width of the cell, or null.
  *
- * Dates are serial numbers. Options: date1904, separators { decimal, group }, locale (a BCP 47 tag, en-US when left out),
- * months [initial, short, long][] and days [short, long][] in place of the names of the locale. Throws when the code is
- * not valid.
+ * Dates are serial numbers. Options: date1904, and separators, locale, months and days in place of those of setLocale.
+ * Throws when the code is not valid.
  */
 export function formatParts(code, value, options = {}) {
+  const { separators, locale, months, days } = getLocale()
   const env = {
     date1904: Boolean(options.date1904),
-    separators: options.separators ?? DEFAULT_SEPARATORS,
-    locale: options.locale ?? 'en-US',
-    months: options.months,
-    days: options.days
+    separators: options.separators ?? separators,
+    locale: options.locale ?? locale,
+    // names set for the workbook do not stand in for those of another locale
+    months: options.months ?? (options.locale ? undefined : months),
+    days: options.days ?? (options.locale ? undefined : days)
   }
   const format = readFormat(code)
   let section
@@ -1166,7 +1166,7 @@ export function formatNumber(code, value, options) {
  */
 export function formatGeneral(value, options = {}) {
   if (typeof value !== 'number') return typeof value === 'boolean' ? (value ? 'TRUE' : 'FALSE') : String(value)
-  const decimal = (options.separators ?? DEFAULT_SEPARATORS).decimal
+  const decimal = (options.separators ?? getLocale().separators).decimal
   const sign = value < 0 ? '-' : ''
   const x = toDecimal(value)
   if (x.digits === '') return '0'

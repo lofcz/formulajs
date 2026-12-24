@@ -3,6 +3,7 @@ import * as utils from './utils/common.js'
 import { MAX_CELLS } from './utils/arrays.js'
 import { parseNumericText, parseValueText, toLogical, toNumber, toText } from './utils/convert.js'
 import { delimiterLengths } from './utils/delimiters.js'
+import { getLocale } from './utils/locale.js'
 import { foldCase, lowerCase, upperCase } from './utils/letter-case.js'
 import { formatNumber } from './utils/number-format.js'
 import { RegexError, compilePattern } from './utils/regex.js'
@@ -110,8 +111,13 @@ function decimalText(number, decimals) {
   return padded.slice(0, -decimals) + '.' + padded.slice(-decimals)
 }
 
-function groupThousands(digits) {
-  return digits.replace(/^\d+/, (whole) => whole.replace(/\B(?=(\d{3})+$)/g, ','))
+/** Digits with a decimal point, written with the separators of the locale. */
+function localNumber(digits, grouped) {
+  const { decimal, group } = getLocale().separators
+  const [whole, fraction] = digits.split('.')
+  const start = grouped ? whole.replace(/\B(?=(\d{3})+$)/g, () => group) : whole
+
+  return fraction === undefined ? start : start + decimal + fraction
 }
 
 // The characters 128 to 159 of Windows-1252, the character set of Excel in English; the others are those of Latin-1
@@ -419,7 +425,7 @@ export function DOLLAR(number, decimals = 2) {
   }
 
   const digits = decimalText(Math.abs(number), decimals)
-  const amount = '$' + groupThousands(digits)
+  const amount = '$' + localNumber(digits, true)
 
   return number < 0 && /[1-9]/.test(digits) ? '(' + amount + ')' : amount
 }
@@ -519,7 +525,7 @@ export function FIXED(number, decimals = 2, no_commas = false) {
   const digits = decimalText(Math.abs(number), decimals)
   const sign = number < 0 && /[1-9]/.test(digits) ? '-' : ''
 
-  return sign + (no_commas ? digits : groupThousands(digits))
+  return sign + localNumber(digits, !no_commas)
 }
 
 /**
@@ -639,7 +645,8 @@ export function NUMBERVALUE(text, decimal_separator, group_separator) {
   }
 
   // the first character of a separator counts, an empty one is not allowed
-  const separators = [decimal_separator ?? '.', group_separator ?? ','].map(toText)
+  const own = getLocale().separators
+  const separators = [decimal_separator ?? own.decimal, group_separator ?? (own.group || ' ')].map(toText)
   const someError = utils.anyError(...separators)
 
   if (someError) {
@@ -651,7 +658,11 @@ export function NUMBERVALUE(text, decimal_separator, group_separator) {
   }
 
   const decimal = separators[0][0]
-  const group = (group_separator === undefined || group_separator === null) && decimal === ',' ? '.' : separators[1][0]
+  let group = separators[1][0]
+
+  if ((group_separator === undefined || group_separator === null) && decimal === group) {
+    group = decimal === ',' ? '.' : ','
+  }
 
   if (decimal === group) {
     return error.value

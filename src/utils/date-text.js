@@ -1,3 +1,4 @@
+import { getLocale } from './locale.js'
 import { MAX_SERIAL, dateFromSerial, serialFromDate } from './serial.js'
 
 const MONTH_NAMES = [
@@ -124,6 +125,15 @@ function parseTime(text) {
  * [serial number of the day, fraction of the day]. Returns undefined when the text is neither.
  */
 export function parseDateTimeText(text) {
+  const { readText } = getLocale()
+
+  if (readText) {
+    const read = readText(text)
+    const day = Math.floor(read?.value)
+
+    return read?.type === 'date' ? [day, read.value - day] : undefined
+  }
+
   text = text
     .trim()
     .replace(/\s+/g, ' ')

@@ -51,12 +51,12 @@ export function formatComplex({ re, im, suffix = 'i' }) {
   }
 
   if (im === 0) {
-    return numberToText(re)
+    return numberToText(re, '.')
   }
 
-  const imaginary = numberToText(im).replace(/^(-?)1$/, '$1') + suffix
+  const imaginary = numberToText(im, '.').replace(/^(-?)1$/, '$1') + suffix
 
-  return re === 0 ? imaginary : numberToText(re) + (im > 0 ? '+' : '') + imaginary
+  return re === 0 ? imaginary : numberToText(re, '.') + (im > 0 ? '+' : '') + imaginary
 }
 
 /** The suffix of a result; numbers with "i" and with "j" do not mix. */

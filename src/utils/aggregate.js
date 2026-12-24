@@ -25,7 +25,7 @@ export function numberOf(value) {
   return valid(toNumber(value))
 }
 
-function numberInRange(value, isA) {
+function numberInRange(value, isA, isLogical) {
   if (typeof value === 'number') {
     return Number.isFinite(value) ? value : undefined
   }
@@ -34,7 +34,7 @@ function numberInRange(value, isA) {
     return serialFromLocalDate(value)
   }
 
-  if (isA && typeof value === 'boolean') {
+  if ((isA || isLogical) && typeof value === 'boolean') {
     return value ? 1 : 0
   }
 
@@ -46,10 +46,11 @@ function numberInRange(value, isA) {
  * is converted, and #VALUE! when it is no number. Omitted arguments are left out.
  *
  * @param {Array} args
- * @param {{ignoreErrors?: Boolean, isA?: Boolean}} [options] `isA`: logical values and texts in a range count as well,
+ * @param {{ignoreErrors?: Boolean, isA?: Boolean, isLogical?: Boolean}} [options] `isLogical`: logical values in a range count as
+ *   1 and 0. `isA`: logical values and texts in a range count as well,
  *   texts as 0, as in the functions whose name ends in A.
  */
-export function collectNumbers(args, { ignoreErrors = false, isA = false } = {}) {
+export function collectNumbers(args, { ignoreErrors = false, isA = false, isLogical = false } = {}) {
   const numbers = []
 
   const add = (value, isInRange) => {
@@ -61,7 +62,7 @@ export function collectNumbers(args, { ignoreErrors = false, isA = false } = {})
       return
     }
 
-    const number = isInRange ? numberInRange(value, isA) : numberOf(value)
+    const number = isInRange ? numberInRange(value, isA, isLogical) : numberOf(value)
 
     if (number !== undefined) {
       numbers.push(number)
@@ -295,7 +296,13 @@ export function calculateByNumber(functionNumber, args, options) {
   }
 
   if (RANK_CALCULATIONS[functionNumber] && args.length > 1) {
-    return RANK_CALCULATIONS[functionNumber](rangeNumbers(args[0], options), args[1])
+    const numbers = rangeNumbers(args[0], options)
+    const calculate = RANK_CALCULATIONS[functionNumber]
+
+    // several positions give a result each
+    return Array.isArray(args[1])
+      ? toRows(args[1]).map((row) => row.map((k) => aggregate(() => calculate(numbers, k))))
+      : calculate(numbers, args[1])
   }
 
   throw error.value

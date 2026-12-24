@@ -1,5 +1,4 @@
 import * as error from './utils/error.js'
-import * as evalExpression from './utils/criteria-eval.js'
 import * as utils from './utils/common.js'
 import {
   aggregate,
@@ -11,6 +10,7 @@ import {
   sum,
   sumCancelled
 } from './utils/aggregate.js'
+import { selectByCriteria, selectByCriterion } from './utils/conditional.js'
 import { toNumber, toStrictNumber, toText } from './utils/convert.js'
 import { roundDecimals, roundToMultiple } from './utils/rounding.js'
 
@@ -1769,36 +1769,7 @@ export function SUM(...args) {
  * @returns
  */
 export function SUMIF(range, criteria, sum_range) {
-  range = utils.flatten(range)
-
-  sum_range = sum_range ? utils.flatten(sum_range) : range
-
-  if (range instanceof Error) {
-    return range
-  }
-
-  if (criteria === undefined || criteria === null || criteria instanceof Error) {
-    return 0
-  }
-
-  let result = 0
-  const isWildcard = criteria === '*'
-  const tokenizedCriteria = isWildcard ? null : evalExpression.parse(criteria + '')
-
-  for (let i = 0; i < range.length; i++) {
-    const value = range[i]
-    const sumValue = sum_range[i]
-
-    if (isWildcard) {
-      result += value
-    } else {
-      const tokens = [evalExpression.createToken(value, evalExpression.TOKEN_TYPE_LITERAL)].concat(tokenizedCriteria)
-
-      result += evalExpression.compute(tokens) ? sumValue : 0
-    }
-  }
-
-  return result
+  return aggregate(() => sum(rangeNumbers(selectByCriterion(range, criteria, sum_range))))
 }
 
 /**
@@ -1808,12 +1779,8 @@ export function SUMIF(range, criteria, sum_range) {
  *
  * @returns
  */
-export function SUMIFS() {
-  const args = utils.argsToArray(arguments)
-  args[0] = utils.arrayValuesToNumbers(utils.flatten(args[0]))
-
-  const values = utils.applyCriteria(...args)
-  return SUM(values)
+export function SUMIFS(sum_range, ...criteria) {
+  return aggregate(() => sum(rangeNumbers(selectByCriteria(sum_range, criteria), { isLogical: true })))
 }
 
 /**

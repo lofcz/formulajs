@@ -1098,7 +1098,7 @@ describe('Math & Trig', () => {
     expect(mathTrig.SUMIF([1, 2, 3], undefined)).to.equal(0)
     expect(mathTrig.SUMIF([1, 2, 3], error.na)).to.equal(0)
     expect(mathTrig.SUMIF([undefined], '>2')).to.equal(0)
-    expect(mathTrig.SUMIF([1, 2, error.na], error.na)).to.equal(0)
+    expect(mathTrig.SUMIF([1, 2, error.na], error.na)).to.equal(error.na)
     expect(mathTrig.SUMIF([2, error.na], '>1')).to.equal(2)
     expect(mathTrig.SUMIF([error.na], '>1')).to.equal(0)
     expect(mathTrig.SUMIF([error.na], '>1', [error.na])).to.equal(0)
@@ -1113,7 +1113,7 @@ describe('Math & Trig', () => {
         '>2'
       )
     ).to.equal(6)
-    expect(mathTrig.SUMIF([1, 2, 3], '*')).to.equal(6)
+    expect(mathTrig.SUMIF([1, 'b', 3, ''], '*', [1, 2, 3, 4])).to.equal(6)
     expect(
       mathTrig.SUMIF(
         [
@@ -1123,7 +1123,7 @@ describe('Math & Trig', () => {
         ],
         '*'
       )
-    ).to.equal(12)
+    ).to.equal(0)
     expect(mathTrig.SUMIF([1, 'invalid', 3], '>2')).to.equal(3)
     expect(mathTrig.SUMIF([1, 2, 3], '<>2')).to.equal(4)
     expect(mathTrig.SUMIF([1, 2, 3, 3, 4, 5], '=3')).to.equal(6)
@@ -1133,7 +1133,9 @@ describe('Math & Trig', () => {
 
   it('SUMIFS', () => {
     expect(mathTrig.SUMIFS([1, 2, 3], [4, 5, 6], '>4', [7, 8, 9], '<9')).to.equal(2)
-    expect(mathTrig.SUMIFS([1, 2, 3], [4, 5, 6], '>4', [7, 8, 9], '*')).to.equal(5)
+    expect(mathTrig.SUMIFS([1, 2, 3], [4, 5, 6], '>4', [7, 'a', 'b'], '*')).to.equal(5)
+    expect(mathTrig.SUMIFS([1, 2, 3], [4, 5, 6], '>4', [7, 8, 9], '*')).to.equal(0)
+    expect(mathTrig.SUMIFS([1, 2, 3], [4, 5], '>4')).to.equal(error.value)
     expect(mathTrig.SUMIFS([1, 'invalid', 3], [4, 5, 6], '>4')).to.equal(3)
     expect(mathTrig.SUMIFS(['Achieved Value', 10852, 2500], ['UID', 'C001048', 'C002032'], 'C001048')).to.equal(10852)
     expect(mathTrig.SUMIFS(['', 10852, 2500], ['C001048', 'C001048', 'C002032'], 'C001048')).to.equal(10852)

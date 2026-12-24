@@ -1,9 +1,31 @@
 import jStat from 'jstat'
 
 import * as error from './utils/error.js'
-import * as evalExpression from './utils/criteria-eval.js'
 import * as mathTrig from './math-trig.js'
 import * as utils from './utils/common.js'
+import {
+  aggregate,
+  average,
+  collectNumbers,
+  countNumbers,
+  countValues,
+  largest,
+  max,
+  median,
+  min,
+  modes,
+  numberOf,
+  percentileExclusive,
+  percentileInclusive,
+  quartileExclusive,
+  quartileInclusive,
+  rangeNumbers,
+  smallest,
+  sum,
+  variance
+} from './utils/aggregate.js'
+import { selectByCriteria, selectByCriterion } from './utils/conditional.js'
+import { toNumber } from './utils/convert.js'
 
 import {
   betaDensity,
@@ -33,6 +55,9 @@ import {
 } from './utils/forecast-ets.js'
 import { linest, predict } from './utils/regression.js'
 import { T } from './text.js'
+
+// The number of objects PERMUT and PERMUTATIONA take stays below this
+const MAX_OBJECTS = 2147483647
 
 function finiteOrNum(number) {
   return Number.isFinite(number) ? number : error.num
@@ -80,6 +105,22 @@ function singleNumber(value) {
 
 function isDegrees(deg_freedom) {
   return deg_freedom >= 1 && deg_freedom <= 1e10
+}
+
+// Number of better and of equal numbers in a list
+function rankIn(number, ref, order) {
+  const value = numberOf(number)
+  const numbers = rangeNumbers(ref)
+  const isAscending = numberOf(order) !== 0
+
+  if (!numbers.includes(value)) {
+    throw error.na
+  }
+
+  return {
+    better: numbers.filter((other) => (isAscending ? other < value : other > value)).length,
+    equal: numbers.filter((other) => other === value).length
+  }
 }
 
 function gammaDensity(x, alpha, beta) {
@@ -204,39 +245,8 @@ export function AVEDEV() {
  * @param {*} args number1, number2, ...Numbers, value references or ranges for which you want the average.
  * @returns
  */
-export function AVERAGE() {
-  const flatArguments = utils.flatten(arguments)
-  const flatArgumentsDefined = flatArguments.filter(utils.isDefined)
-
-  if (flatArgumentsDefined.length === 0) {
-    return error.div0
-  }
-
-  const someError = utils.anyError.apply(undefined, flatArgumentsDefined)
-
-  if (someError) {
-    return someError
-  }
-
-  const range = utils.numbers(flatArgumentsDefined)
-  const n = range.length
-
-  let sum = 0
-  let count = 0
-  let result
-
-  for (let i = 0; i < n; i++) {
-    sum += range[i]
-    count += 1
-  }
-
-  result = sum / count
-
-  if (isNaN(result)) {
-    result = error.num
-  }
-
-  return result
+export function AVERAGE(...args) {
+  return aggregate(() => average(collectNumbers(args)))
 }
 
 /**
@@ -247,50 +257,8 @@ export function AVERAGE() {
  * @param {*} args value1, value2, ... Value1 is required, subsequent values are optional. 1 to 255 values, ranges of values, or values for which you want the average.
  * @returns
  */
-export function AVERAGEA() {
-  const flatArguments = utils.flatten(arguments)
-  const flatArgumentsDefined = flatArguments.filter(utils.isDefined)
-
-  if (flatArgumentsDefined.length === 0) {
-    return error.div0
-  }
-
-  const someError = utils.anyError.apply(undefined, flatArgumentsDefined)
-
-  if (someError) {
-    return someError
-  }
-
-  const range = flatArgumentsDefined
-  const n = range.length
-
-  let sum = 0
-  let count = 0
-  let result
-
-  for (let i = 0; i < n; i++) {
-    const el = range[i]
-
-    if (typeof el === 'number') {
-      sum += el
-    }
-
-    if (el === true) {
-      sum++
-    }
-
-    if (el !== null) {
-      count++
-    }
-  }
-
-  result = sum / count
-
-  if (isNaN(result)) {
-    result = error.num
-  }
-
-  return result
+export function AVERAGEA(...args) {
+  return aggregate(() => average(collectNumbers(args, { isA: true })))
 }
 
 /**
@@ -308,41 +276,7 @@ export function AVERAGEIF(range, criteria, average_range) {
     return error.na
   }
 
-  average_range = average_range || range
-
-  const flatAverageRange = utils.flatten(average_range)
-  const flatAverageRangeDefined = flatAverageRange.filter(utils.isDefined)
-
-  average_range = utils.parseNumberArray(flatAverageRangeDefined)
-  range = utils.flatten(range)
-
-  if (average_range instanceof Error) {
-    return average_range
-  }
-
-  let average_count = 0
-  let result = 0
-
-  const isWildcard = criteria === void 0 || criteria === '*'
-  const tokenizedCriteria = isWildcard ? null : evalExpression.parse(criteria + '')
-
-  for (let i = 0; i < range.length; i++) {
-    const value = range[i]
-
-    if (isWildcard) {
-      result += average_range[i]
-      average_count++
-    } else {
-      const tokens = [evalExpression.createToken(value, evalExpression.TOKEN_TYPE_LITERAL)].concat(tokenizedCriteria)
-
-      if (evalExpression.compute(tokens)) {
-        result += average_range[i]
-        average_count++
-      }
-    }
-  }
-
-  return result / average_count
+  return aggregate(() => average(rangeNumbers(selectByCriterion(range, criteria, average_range)), sum))
 }
 
 /**
@@ -353,14 +287,8 @@ export function AVERAGEIF(range, criteria, average_range) {
  * @param {*} args One or more values to average, including numbers or names, arrays, or references that contain numbers.
  * @returns
  */
-export function AVERAGEIFS() {
-  // Does not work with multi dimensional ranges yet!
-  // http://office.microsoft.com/en-001/excel-help/averageifs-function-HA010047493.aspx
-  const values = utils.applyCriteria(...arguments)
-  const result = values.reduce((acc, value) => acc + value, 0)
-  const average = result / values.length
-
-  return isNaN(average) ? 0 : average
+export function AVERAGEIFS(average_range, ...criteria) {
+  return aggregate(() => average(rangeNumbers(selectByCriteria(average_range, criteria), { isLogical: true }), sum))
 }
 
 export const BETA = {}
@@ -837,10 +765,8 @@ export function CORREL(array1, array2) {
  * @param {*} args Cell reference, or range within which you want to count numbers.count numbers.
  * @returns
  */
-export function COUNT() {
-  const flatArguments = utils.flatten(arguments)
-
-  return utils.numbers(flatArguments).length
+export function COUNT(...args) {
+  return countNumbers(args)
 }
 
 /**
@@ -851,10 +777,8 @@ export function COUNT() {
  * @param {*} args Arguments representing the values that you want to count.
  * @returns
  */
-export function COUNTA() {
-  const flatArguments = utils.flatten(arguments)
-
-  return flatArguments.length - COUNTBLANK(flatArguments)
+export function COUNTA(...args) {
+  return countValues(args)
 }
 
 /**
@@ -865,21 +789,8 @@ export function COUNTA() {
  * @param {*} args The range from which you want to count the blank values.
  * @returns
  */
-export function COUNTBLANK() {
-  const range = utils.flatten(arguments)
-
-  let blanks = 0
-  let element
-
-  for (let i = 0; i < range.length; i++) {
-    element = range[i]
-
-    if (element === undefined || element === null || element === '') {
-      blanks++
-    }
-  }
-
-  return blanks
+export function COUNTBLANK(...args) {
+  return args.flat(Infinity).filter((value) => !utils.isDefined(value) || value === '').length
 }
 
 /**
@@ -890,28 +801,7 @@ export function COUNTBLANK() {
  * @returns
  */
 export function COUNTIF(range, criteria) {
-  range = utils.flatten(range)
-
-  const isWildcard = criteria === void 0 || criteria === '*'
-
-  if (isWildcard) {
-    return range.length
-  }
-
-  let matches = 0
-
-  const tokenizedCriteria = evalExpression.parse(criteria + '')
-
-  for (let i = 0; i < range.length; i++) {
-    const value = range[i]
-    const tokens = [evalExpression.createToken(value, evalExpression.TOKEN_TYPE_LITERAL)].concat(tokenizedCriteria)
-
-    if (evalExpression.compute(tokens)) {
-      matches++
-    }
-  }
-
-  return matches
+  return aggregate(() => selectByCriterion(range, criteria).length)
 }
 
 /**
@@ -922,40 +812,8 @@ export function COUNTIF(range, criteria) {
  * @param {*} args Range in which to evaluate the associated criteria.
  * @returns
  */
-export function COUNTIFS() {
-  const args = utils.argsToArray(arguments)
-  const results = new Array(utils.flatten(args[0]).length)
-
-  for (let i = 0; i < results.length; i++) {
-    results[i] = true
-  }
-
-  for (let i = 0; i < args.length; i += 2) {
-    const range = utils.flatten(args[i])
-    const criteria = args[i + 1]
-    const isWildcard = criteria === void 0 || criteria === '*'
-
-    if (!isWildcard) {
-      const tokenizedCriteria = evalExpression.parse(criteria + '')
-
-      for (let j = 0; j < range.length; j++) {
-        const value = range[j]
-        const tokens = [evalExpression.createToken(value, evalExpression.TOKEN_TYPE_LITERAL)].concat(tokenizedCriteria)
-
-        results[j] = results[j] && evalExpression.compute(tokens)
-      }
-    }
-  }
-
-  let result = 0
-
-  for (let i = 0; i < results.length; i++) {
-    if (results[i]) {
-      result++
-    }
-  }
-
-  return result
+export function COUNTIFS(...criteria) {
+  return aggregate(() => selectByCriteria(criteria[0], criteria).length)
 }
 
 export const COVARIANCE = {}
@@ -1298,31 +1156,30 @@ export function FISHERINV(y) {
  * @returns
  */
 export function FORECAST(x, known_ys, known_xs) {
-  x = utils.parseNumber(x)
-  known_ys = utils.parseNumberArray(utils.flatten(known_ys))
-  known_xs = utils.parseNumberArray(utils.flatten(known_xs))
+  x = toNumber(x)
 
-  if (utils.anyIsError(x, known_ys, known_xs)) {
-    return error.value
+  const pairs = numberPairs(known_ys, known_xs)
+  const someError = utils.anyError(x, pairs)
+
+  if (someError) {
+    return someError
   }
 
-  const xmean = jStat.mean(known_xs)
-  const ymean = jStat.mean(known_ys)
-
-  const n = known_xs.length
-
-  let num = 0
-  let den = 0
-
-  for (let i = 0; i < n; i++) {
-    num += (known_xs[i] - xmean) * (known_ys[i] - ymean)
-    den += Math.pow(known_xs[i] - xmean, 2)
+  if (pairs.length === 0) {
+    return error.na
   }
 
-  const b = num / den
-  const a = ymean - b * xmean
+  const yMean = meanOf(pairs.map(([y]) => y))
+  const xMean = meanOf(pairs.map(([, x]) => x))
+  let products = 0
+  let squares = 0
 
-  return a + b * x
+  for (const [y, x] of pairs) {
+    products += (x - xMean) * (y - yMean)
+    squares += (x - xMean) ** 2
+  }
+
+  return squares === 0 ? error.div0 : yMean + (products / squares) * (x - xMean)
 }
 
 /**
@@ -1853,24 +1710,7 @@ export function KURT() {
  * @returns
  */
 export function LARGE(array, k) {
-  const someError = utils.anyError.apply(undefined, array)
-
-  if (someError) {
-    return someError
-  }
-
-  if (utils.anyIsError(k)) {
-    return k
-  }
-
-  array = utils.numbers(utils.flatten(array))
-  k = utils.parseNumber(k)
-
-  if (k < 0 || array.length < k) {
-    return error.value
-  }
-
-  return array.sort((a, b) => b - a)[k - 1]
+  return aggregate(() => largest(rangeNumbers(array), k))
 }
 
 /**
@@ -1976,17 +1816,8 @@ LOGNORM.INV = function (probability, mean, standard_dev) {
  * @param {*} args number1, number2, ... Number1 is required, subsequent numbers are optional. 1 to 255 numbers for which you want to find the maximum value.
  * @returns
  */
-export function MAX() {
-  const flatArguments = utils.flatten(arguments)
-  const someError = utils.anyError.apply(undefined, flatArguments)
-
-  if (someError) {
-    return someError
-  }
-
-  const range = utils.numbers(flatArguments)
-
-  return range.length === 0 ? 0 : Math.max.apply(Math, range)
+export function MAX(...args) {
+  return aggregate(() => max(collectNumbers(args)))
 }
 
 /**
@@ -1997,19 +1828,8 @@ export function MAX() {
  * @param {*} args value1, value2,... Number arguments 2 to 255 for which you want to find the largest value.
  * @returns
  */
-export function MAXA() {
-  const flatArguments = utils.flatten(arguments)
-  const someError = utils.anyError.apply(undefined, flatArguments)
-
-  if (someError) {
-    return someError
-  }
-
-  let range = utils.arrayValuesToNumbers(flatArguments)
-
-  range = range.map((value) => (value === undefined || value === null ? 0 : value))
-
-  return range.length === 0 ? 0 : Math.max.apply(Math, range)
+export function MAXA(...args) {
+  return aggregate(() => max(collectNumbers(args, { isA: true })))
 }
 
 /**
@@ -2019,10 +1839,8 @@ export function MAXA() {
  *
  * @returns
  */
-export function MAXIFS() {
-  const values = utils.applyCriteria(...arguments)
-
-  return values.length === 0 ? 0 : Math.max.apply(Math, values)
+export function MAXIFS(max_range, ...criteria) {
+  return aggregate(() => max(rangeNumbers(selectByCriteria(max_range, criteria))))
 }
 
 /**
@@ -2033,23 +1851,8 @@ export function MAXIFS() {
  * @param {*} args number1, number2, ... Number1 is required, subsequent numbers are optional. 1 to 255 numbers for which you want the median.
  * @returns
  */
-export function MEDIAN() {
-  const flatArguments = utils.flatten(arguments)
-  const someError = utils.anyError.apply(undefined, flatArguments)
-
-  if (someError) {
-    return someError
-  }
-
-  const range = utils.arrayValuesToNumbers(flatArguments)
-
-  let result = jStat.median(range)
-
-  if (isNaN(result)) {
-    result = error.num
-  }
-
-  return result
+export function MEDIAN(...args) {
+  return aggregate(() => median(collectNumbers(args)))
 }
 
 /**
@@ -2060,17 +1863,8 @@ export function MEDIAN() {
  * @param {*} args number1, number2, ... Number1 is optional, subsequent numbers are optional. 1 to 255 numbers for which you want to find the minimum value.
  * @returns
  */
-export function MIN() {
-  const flatArguments = utils.flatten(arguments)
-  const someError = utils.anyError.apply(undefined, flatArguments)
-
-  if (someError) {
-    return someError
-  }
-
-  const range = utils.numbers(flatArguments)
-
-  return range.length === 0 ? 0 : Math.min.apply(Math, range)
+export function MIN(...args) {
+  return aggregate(() => min(collectNumbers(args)))
 }
 
 /**
@@ -2081,19 +1875,8 @@ export function MIN() {
  * @param {*} args value1, value2, ... Value1 is required, subsequent values are optional. 1 to 255 values for which you want to find the smallest value.
  * @returns
  */
-export function MINA() {
-  const flatArguments = utils.flatten(arguments)
-  const someError = utils.anyError.apply(undefined, flatArguments)
-
-  if (someError) {
-    return someError
-  }
-
-  let range = utils.arrayValuesToNumbers(flatArguments)
-
-  range = range.map((value) => (value === undefined || value === null ? 0 : value))
-
-  return range.length === 0 ? 0 : Math.min.apply(Math, range)
+export function MINA(...args) {
+  return aggregate(() => min(collectNumbers(args, { isA: true })))
 }
 
 /**
@@ -2103,13 +1886,21 @@ export function MINA() {
  *
  * @returns
  */
-export function MINIFS() {
-  const values = utils.applyCriteria(...arguments)
-
-  return values.length === 0 ? 0 : Math.min.apply(Math, values)
+export function MINIFS(min_range, ...criteria) {
+  return aggregate(() => min(rangeNumbers(selectByCriteria(min_range, criteria))))
 }
 
-export const MODE = {}
+/**
+ * Returns the most frequent value of a data set.
+ *
+ * Category: Compatibility
+ *
+ * @param {*} args Numbers, or arrays and ranges of numbers.
+ * @returns
+ */
+export function MODE(...args) {
+  return MODE.SNGL(...args)
+}
 
 /**
  * Returns a vertical array of the most frequently occurring, or repetitive values in an array or range of data.
@@ -2119,36 +1910,8 @@ export const MODE = {}
  * @param {*} args number1, number2, ... Number arguments 2 to 254 for which you want to calculate the mode. You can also use a single array or a reference to an array instead of arguments separated by commas.
  * @returns
  */
-MODE.MULT = function () {
-  // Credits: Roönaän
-  const range = utils.parseNumberArray(utils.flatten(arguments))
-
-  if (range instanceof Error) {
-    return range
-  }
-
-  const n = range.length
-  const count = {}
-
-  let maxItems = []
-  let max = 0
-  let currentItem
-
-  for (let i = 0; i < n; i++) {
-    currentItem = range[i]
-    count[currentItem] = count[currentItem] ? count[currentItem] + 1 : 1
-
-    if (count[currentItem] > max) {
-      max = count[currentItem]
-      maxItems = []
-    }
-
-    if (count[currentItem] === max) {
-      maxItems[maxItems.length] = currentItem
-    }
-  }
-
-  return maxItems
+MODE.MULT = function (...args) {
+  return aggregate(() => modes(collectNumbers(args)).map((mode) => [mode]))
 }
 
 /**
@@ -2159,14 +1922,8 @@ MODE.MULT = function () {
  * @param {*} args number1, number2, ... Arguments 2 to 254 for which you want to calculate the mode. You can also use a single array or a reference to an array instead of arguments separated by commas.
  * @returns
  */
-MODE.SNGL = function () {
-  const range = utils.parseNumberArray(utils.flatten(arguments))
-
-  if (range instanceof Error) {
-    return range
-  }
-
-  return MODE.MULT(range).sort((a, b) => a - b)[0]
+MODE.SNGL = function (...args) {
+  return aggregate(() => modes(collectNumbers(args))[0])
 }
 
 export const NEGBINOM = {}
@@ -2355,7 +2112,18 @@ export function PEARSON(array1, array2) {
   return num / Math.sqrt(den1 * den2)
 }
 
-export const PERCENTILE = {}
+/**
+ * Returns the k-th percentile of the values in a range.
+ *
+ * Category: Compatibility
+ *
+ * @param {*} array The range of data.
+ * @param {*} k The percentile, from 0 to 1.
+ * @returns
+ */
+export function PERCENTILE(array, k) {
+  return PERCENTILE.INC(array, k)
+}
 
 /**
  * Returns the k-th percentile of values in a range, where k is in the range 0..1, exclusive.
@@ -2364,26 +2132,8 @@ export const PERCENTILE = {}
  *
  * @returns
  */
-PERCENTILE.EXC = (array, k) => {
-  array = utils.parseNumberArray(utils.flatten(array))
-  k = utils.parseNumber(k)
-
-  if (utils.anyIsError(array, k)) {
-    return error.value
-  }
-
-  array = array.sort((a, b) => a - b)
-
-  const n = array.length
-
-  if (k < 1 / (n + 1) || k > 1 - 1 / (n + 1)) {
-    return error.num
-  }
-
-  const l = k * (n + 1) - 1
-  const fl = Math.floor(l)
-
-  return utils.cleanFloat(l === fl ? array[l] : array[fl] + (l - fl) * (array[fl + 1] - array[fl]))
+PERCENTILE.EXC = function (array, k) {
+  return aggregate(() => percentileExclusive(rangeNumbers(array), k))
 }
 
 /**
@@ -2395,21 +2145,8 @@ PERCENTILE.EXC = (array, k) => {
  * @param {*} k The percentile value in the range 0..1, inclusive.
  * @returns
  */
-PERCENTILE.INC = (array, k) => {
-  array = utils.parseNumberArray(utils.flatten(array))
-  k = utils.parseNumber(k)
-
-  if (utils.anyIsError(array, k)) {
-    return error.value
-  }
-
-  array = array.sort((a, b) => a - b)
-
-  const n = array.length
-  const l = k * (n - 1)
-  const fl = Math.floor(l)
-
-  return utils.cleanFloat(l === fl ? array[l] : array[fl] + (l - fl) * (array[fl + 1] - array[fl]))
+PERCENTILE.INC = function (array, k) {
+  return aggregate(() => percentileInclusive(rangeNumbers(array), k))
 }
 
 export const PERCENTRANK = {}
@@ -2516,14 +2253,26 @@ PERCENTRANK.INC = (array, x, significance) => {
  * @returns
  */
 export function PERMUT(number, number_chosen) {
-  number = utils.parseNumber(number)
-  number_chosen = utils.parseNumber(number_chosen)
+  number = utils.truncate(toNumber(number))
+  number_chosen = utils.truncate(toNumber(number_chosen))
 
-  if (utils.anyIsError(number, number_chosen)) {
-    return error.value
+  const someError = utils.anyError(number, number_chosen)
+
+  if (someError) {
+    return someError
   }
 
-  return mathTrig.FACT(number) / mathTrig.FACT(number - number_chosen)
+  if (number_chosen < 0 || number < number_chosen || number >= MAX_OBJECTS) {
+    return error.num
+  }
+
+  let result = 1
+
+  for (let i = 0; i < number_chosen && result !== Infinity; i++) {
+    result *= number - i
+  }
+
+  return finiteOrNum(result)
 }
 
 /**
@@ -2536,14 +2285,20 @@ export function PERMUT(number, number_chosen) {
  * @returns
  */
 export function PERMUTATIONA(number, number_chosen) {
-  number = utils.parseNumber(number)
-  number_chosen = utils.parseNumber(number_chosen)
+  number = utils.truncate(toNumber(number))
+  number_chosen = utils.truncate(toNumber(number_chosen))
 
-  if (utils.anyIsError(number, number_chosen)) {
-    return error.value
+  const someError = utils.anyError(number, number_chosen)
+
+  if (someError) {
+    return someError
   }
 
-  return Math.pow(number, number_chosen)
+  if (number < 0 || number_chosen < 0 || number >= MAX_OBJECTS || number_chosen >= MAX_OBJECTS) {
+    return error.num
+  }
+
+  return finiteOrNum(number ** number_chosen)
 }
 
 /**
@@ -2640,7 +2395,18 @@ export function PROB(x_range, prob_range, lower_limit, upper_limit) {
   return result
 }
 
-export const QUARTILE = {}
+/**
+ * Returns the quartile of a data set.
+ *
+ * Category: Compatibility
+ *
+ * @param {*} range The range of data.
+ * @param {*} quart The quartile, from 0 (smallest value) to 4 (largest value).
+ * @returns
+ */
+export function QUARTILE(range, quart) {
+  return QUARTILE.INC(range, quart)
+}
 
 /**
  * Returns the quartile of the data set, based on percentile values from 0..1, exclusive.
@@ -2651,24 +2417,8 @@ export const QUARTILE = {}
  * @param {*} quart Indicates which value to return.
  * @returns
  */
-QUARTILE.EXC = (range, quart) => {
-  range = utils.parseNumberArray(utils.numbers(utils.flatten(range)))
-  quart = utils.parseNumber(quart)
-
-  if (utils.anyIsError(range, quart)) {
-    return error.value
-  }
-
-  switch (quart) {
-    case 1:
-      return PERCENTILE.EXC(range, 0.25)
-    case 2:
-      return PERCENTILE.EXC(range, 0.5)
-    case 3:
-      return PERCENTILE.EXC(range, 0.75)
-    default:
-      return error.num
-  }
+QUARTILE.EXC = function (range, quart) {
+  return aggregate(() => quartileExclusive(rangeNumbers(range), quart))
 }
 
 /**
@@ -2680,27 +2430,23 @@ QUARTILE.EXC = (range, quart) => {
  * @param {*} quart Indicates which value to return.
  * @returns
  */
-QUARTILE.INC = (range, quart) => {
-  range = utils.parseNumberArray(utils.numbers(utils.flatten(range)))
-  quart = utils.parseNumber(quart)
-
-  if (utils.anyIsError(range, quart)) {
-    return error.value
-  }
-
-  switch (quart) {
-    case 1:
-      return PERCENTILE.INC(range, 0.25)
-    case 2:
-      return PERCENTILE.INC(range, 0.5)
-    case 3:
-      return PERCENTILE.INC(range, 0.75)
-    default:
-      return error.num
-  }
+QUARTILE.INC = function (range, quart) {
+  return aggregate(() => quartileInclusive(rangeNumbers(range), quart))
 }
 
-export const RANK = {}
+/**
+ * Returns the rank of a number in a list of numbers.
+ *
+ * Category: Compatibility
+ *
+ * @param {*} number The number whose rank you want.
+ * @param {*} ref The list of numbers.
+ * @param {*} [order] Optional. 0 (default) ranks from the largest number down, any other number from the smallest one up.
+ * @returns
+ */
+export function RANK(number, ref, order) {
+  return RANK.EQ(number, ref, order)
+}
 
 /**
  * Returns the rank of a number in a list of numbers.
@@ -2712,32 +2458,12 @@ export const RANK = {}
  * @param {*} [order] Optional. A number specifying how to rank number.
  * @returns
  */
-RANK.AVG = (number, ref, order) => {
-  number = utils.parseNumber(number)
-  ref = utils.parseNumberArray(utils.flatten(ref))
+RANK.AVG = function (number, ref, order) {
+  return aggregate(() => {
+    const { better, equal } = rankIn(number, ref, order)
 
-  if (utils.anyIsError(number, ref)) {
-    return error.value
-  }
-
-  ref = utils.flatten(ref)
-  order = order || false
-
-  const sort = order ? (a, b) => a - b : (a, b) => b - a
-
-  ref = ref.sort(sort)
-
-  const length = ref.length
-
-  let count = 0
-
-  for (let i = 0; i < length; i++) {
-    if (ref[i] === number) {
-      count++
-    }
-  }
-
-  return count > 1 ? (2 * ref.indexOf(number) + count + 1) / 2 : ref.indexOf(number) + 1
+    return better + (equal + 1) / 2
+  })
 }
 
 /**
@@ -2750,21 +2476,8 @@ RANK.AVG = (number, ref, order) => {
  * @param {*} [order] Optional. A number specifying how to rank number.
  * @returns
  */
-RANK.EQ = (number, ref, order) => {
-  number = utils.parseNumber(number)
-  ref = utils.parseNumberArray(utils.flatten(ref))
-
-  if (utils.anyIsError(number, ref)) {
-    return error.value
-  }
-
-  order = order || false
-
-  const sort = order ? (a, b) => a - b : (a, b) => b - a
-
-  ref = ref.sort(sort)
-
-  return ref.indexOf(number) + 1
+RANK.EQ = function (number, ref, order) {
+  return aggregate(() => rankIn(number, ref, order).better + 1)
 }
 
 /**
@@ -2917,14 +2630,7 @@ export function SLOPE(known_y, known_x) {
  * @returns
  */
 export function SMALL(array, k) {
-  array = utils.parseNumberArray(utils.flatten(array))
-  k = utils.parseNumber(k)
-
-  if (utils.anyIsError(array, k)) {
-    return array
-  }
-
-  return array.sort((a, b) => a - b)[k - 1]
+  return aggregate(() => smallest(rangeNumbers(array), k))
 }
 
 /**
@@ -2949,7 +2655,17 @@ export function STANDARDIZE(x, mean, standard_dev) {
   return (x - mean) / standard_dev
 }
 
-export const STDEV = {}
+/**
+ * Estimates the standard deviation based on a sample.
+ *
+ * Category: Compatibility
+ *
+ * @param {*} args Numbers, or arrays and ranges of numbers.
+ * @returns
+ */
+export function STDEV(...args) {
+  return STDEV.S(...args)
+}
 
 /**
  * Calculates standard deviation based on the entire population.
@@ -2959,16 +2675,8 @@ export const STDEV = {}
  * @param {*} args number1, number2, ... Number arguments 2 to 254 corresponding to a population. You can also use a single array or a reference to an array instead of arguments separated by commas.
  * @returns
  */
-STDEV.P = function () {
-  const v = VAR.P.apply(this, arguments)
-
-  let result = Math.sqrt(v)
-
-  if (isNaN(result)) {
-    result = error.num
-  }
-
-  return result
+STDEV.P = function (...args) {
+  return aggregate(() => Math.sqrt(variance(collectNumbers(args), false)))
 }
 
 /**
@@ -2979,11 +2687,8 @@ STDEV.P = function () {
  * @param {*} args number1, number2, ... Number arguments 2 to 254 corresponding to a sample of a population. You can also use a single array or a reference to an array instead of arguments separated by commas.
  * @returns
  */
-STDEV.S = function () {
-  const v = VAR.S.apply(this, arguments)
-  const result = Math.sqrt(v)
-
-  return result
+STDEV.S = function (...args) {
+  return aggregate(() => Math.sqrt(variance(collectNumbers(args), true)))
 }
 
 /**
@@ -2994,11 +2699,8 @@ STDEV.S = function () {
  * @param {*} args value1, value2, ... Value1 is required, subsequent values are optional. 1 to 255 values corresponding to a sample of a population. You can also use a single array or a reference to an array instead of arguments separated by commas.
  * @returns
  */
-export function STDEVA() {
-  const v = VARA.apply(this, arguments)
-  const result = Math.sqrt(v)
-
-  return result
+export function STDEVA(...args) {
+  return aggregate(() => Math.sqrt(variance(collectNumbers(args, { isA: true }), true)))
 }
 
 /**
@@ -3009,16 +2711,8 @@ export function STDEVA() {
  * @param {*} args value1, value2, ... Value1 is required, subsequent values are optional. 1 to 255 values corresponding to a population. You can also use a single array or a reference to an array instead of arguments separated by commas.
  * @returns
  */
-export function STDEVPA() {
-  const v = VARPA.apply(this, arguments)
-
-  let result = Math.sqrt(v)
-
-  if (isNaN(result)) {
-    result = error.num
-  }
-
-  return result
+export function STDEVPA(...args) {
+  return aggregate(() => Math.sqrt(variance(collectNumbers(args, { isA: true }), false)))
 }
 
 /**
@@ -3333,7 +3027,17 @@ export function TRIMMEAN(range, percent) {
   )
 }
 
-export const VAR = {}
+/**
+ * Estimates the variance based on a sample.
+ *
+ * Category: Compatibility
+ *
+ * @param {*} args Numbers, or arrays and ranges of numbers.
+ * @returns
+ */
+export function VAR(...args) {
+  return VAR.S(...args)
+}
 
 /**
  * Calculates variance based on the entire population.
@@ -3343,27 +3047,8 @@ export const VAR = {}
  * @param {*} args number1, number2, ... Number arguments 2 to 254 corresponding to a population.
  * @returns
  */
-VAR.P = function () {
-  const range = utils.numbers(utils.flatten(arguments))
-  const n = range.length
-
-  let sigma = 0
-
-  const mean = AVERAGE(range)
-
-  let result
-
-  for (let i = 0; i < n; i++) {
-    sigma += Math.pow(range[i] - mean, 2)
-  }
-
-  result = sigma / n
-
-  if (isNaN(result)) {
-    result = error.num
-  }
-
-  return result
+VAR.P = function (...args) {
+  return aggregate(() => variance(collectNumbers(args), false))
 }
 
 /**
@@ -3374,19 +3059,8 @@ VAR.P = function () {
  * @param {*} args number1, number2, ... Number arguments 2 to 254 corresponding to a sample of a population.
  * @returns
  */
-VAR.S = function () {
-  const range = utils.numbers(utils.flatten(arguments))
-  const n = range.length
-
-  let sigma = 0
-
-  const mean = AVERAGE(range)
-
-  for (let i = 0; i < n; i++) {
-    sigma += Math.pow(range[i] - mean, 2)
-  }
-
-  return sigma / (n - 1)
+VAR.S = function (...args) {
+  return aggregate(() => variance(collectNumbers(args), true))
 }
 
 /**
@@ -3397,32 +3071,8 @@ VAR.S = function () {
  * @param {*} args value1, value2, ... Value1 is required, subsequent values are optional. 1 to 255 value arguments corresponding to a sample of a population.
  * @returns
  */
-export function VARA() {
-  const range = utils.flatten(arguments)
-  const n = range.length
-
-  let sigma = 0
-  let count = 0
-
-  const mean = AVERAGEA(range)
-
-  for (let i = 0; i < n; i++) {
-    const el = range[i]
-
-    if (typeof el === 'number') {
-      sigma += Math.pow(el - mean, 2)
-    } else if (el === true) {
-      sigma += Math.pow(1 - mean, 2)
-    } else {
-      sigma += Math.pow(0 - mean, 2)
-    }
-
-    if (el !== null) {
-      count++
-    }
-  }
-
-  return sigma / (count - 1)
+export function VARA(...args) {
+  return aggregate(() => variance(collectNumbers(args, { isA: true }), true))
 }
 
 /**
@@ -3433,40 +3083,8 @@ export function VARA() {
  * @param {*} args value1, value2, ... Value1 is required, subsequent values are optional. 1 to 255 value arguments corresponding to a population.
  * @returns
  */
-export function VARPA() {
-  const range = utils.flatten(arguments)
-  const n = range.length
-
-  let sigma = 0
-  let count = 0
-
-  const mean = AVERAGEA(range)
-
-  let result
-
-  for (let i = 0; i < n; i++) {
-    const el = range[i]
-
-    if (typeof el === 'number') {
-      sigma += Math.pow(el - mean, 2)
-    } else if (el === true) {
-      sigma += Math.pow(1 - mean, 2)
-    } else {
-      sigma += Math.pow(0 - mean, 2)
-    }
-
-    if (el !== null) {
-      count++
-    }
-  }
-
-  result = sigma / count
-
-  if (isNaN(result)) {
-    result = error.num
-  }
-
-  return result
+export function VARPA(...args) {
+  return aggregate(() => variance(collectNumbers(args, { isA: true }), false))
 }
 
 export const WEIBULL = {}

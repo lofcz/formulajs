@@ -43,6 +43,14 @@ describe('Statistical', () => {
     ).to.approximately(7.5, 1e-9)
   })
 
+  it('AVERAGE converts what is given directly', () => {
+    expect(statistical.AVERAGE(1, true, '4')).to.equal(2)
+    expect(statistical.AVERAGE(1, 'text')).to.equal(error.value)
+    expect(statistical.AVERAGE([1, 'text', true, 3])).to.equal(2)
+    expect(statistical.COUNT(1, '2', true, 'text', error.na)).to.equal(3)
+    expect(statistical.COUNT([1, '2', true, error.na])).to.equal(1)
+  })
+
   it('AVERAGEA', () => {
     expect(statistical.AVERAGEA(undefined)).to.equal(error.div0)
     expect(statistical.AVERAGEA(2, undefined, undefined)).to.equal(2)
@@ -55,9 +63,9 @@ describe('Statistical', () => {
   })
 
   it('AVERAGEIF', () => {
-    expect(statistical.AVERAGEIF([undefined], '>5')).to.equal(error.value) // different than Excel
+    expect(statistical.AVERAGEIF([undefined], '>5')).to.equal(error.div0)
     expect(statistical.AVERAGEIF([2, 4, 8, 16], '>5')).to.equal(12)
-    expect(statistical.AVERAGEIF([2, 4, 8, 16], '*')).to.equal(7.5)
+    expect(statistical.AVERAGEIF(['a', 4, 'b', 'c'], '*', [2, 4, 8, 16])).to.equal(26 / 3)
     expect(statistical.AVERAGEIF([2, 4, 8, 16], '>5', [1, 2, 3, 4])).to.approximately(3.5, 1e-9)
     expect(
       statistical.AVERAGEIF(
@@ -72,16 +80,16 @@ describe('Statistical', () => {
         ]
       )
     ).to.approximately(3.5, 1e-9)
-    expect(statistical.AVERAGEIF([2, 4, 'invalid', 16], '>5')).to.equal(error.value)
+    expect(statistical.AVERAGEIF([2, 4, 'invalid', 16], '>5')).to.equal(16)
     expect(statistical.AVERAGEIF()).to.equal(error.na)
   })
 
   it('AVERAGEIFS', () => {
     expect(statistical.AVERAGEIFS([2, 4, 8, 16], [1, 2, 3, 4], '>2')).to.equal(12)
-    expect(statistical.AVERAGEIFS([2, 4, 8, 16], [1, 2, 3, 4], '*')).to.equal(7.5)
+    expect(statistical.AVERAGEIFS([2, 4, 8, 16], [1, 2, 'a', 'b'], '*')).to.equal(12)
     expect(statistical.AVERAGEIFS([2, 4, 8, 16], [1, 2, 3, 4], '>2', [1, 2, 3, 4], '>2')).to.equal(12)
-    expect(statistical.AVERAGEIFS([2, 4, 8, 16], [1, 2, 3, 4], '>2', [1, 1, 1, 1], '>2')).to.equal(0)
-    expect(statistical.AVERAGEIFS([2, 4, 8, 16], [1, 2, 3, 4], '>2', [1, 1, 1, 1], '*')).to.equal(12)
+    expect(statistical.AVERAGEIFS([2, 4, 8, 16], [1, 2, 3, 4], '>2', [1, 1, 1, 1], '>2')).to.equal(error.div0)
+    expect(statistical.AVERAGEIFS([2, 4, 8, 16], [1, 2, 3, 4], '>2', ['a', 'a', 'a', 'a'], '*')).to.equal(12)
   })
 
   it('BETA.DIST', () => {
@@ -226,15 +234,15 @@ describe('Statistical', () => {
     expect(statistical.COUNTA(undefined)).to.equal(0)
     expect(statistical.COUNTA(error.na)).to.equal(1)
     expect(statistical.COUNTA(1, 2, error.div0)).to.equal(3)
-    expect(statistical.COUNTA(1, null, 3, 'a', '', 'c')).to.equal(4)
-    expect(statistical.COUNTA([1, null, 3, 'a', '', 'c'])).to.equal(4)
-    expect(statistical.COUNTA([1, null, 3], ['a', '', 'c'])).to.equal(4)
+    expect(statistical.COUNTA(1, null, 3, 'a', '', 'c')).to.equal(5)
+    expect(statistical.COUNTA([1, null, 3, 'a', '', 'c'])).to.equal(5)
+    expect(statistical.COUNTA([1, null, 3], ['a', '', 'c'])).to.equal(5)
     expect(
       statistical.COUNTA([
         [1, null, 3],
         ['a', '', 'c']
       ])
-    ).to.equal(4)
+    ).to.equal(5)
   })
 
   it('COUNTBLANK', () => {
@@ -254,7 +262,13 @@ describe('Statistical', () => {
   })
 
   it('COUNTIF', () => {
-    expect(statistical.COUNTIF([true, false], '=1')).to.equal(1)
+    expect(statistical.COUNTIF([true, false], '=1')).to.equal(0)
+    expect(statistical.COUNTIF([true, 1, false], true)).to.equal(1)
+    expect(statistical.COUNTIF([1, '1', 1], '1')).to.equal(3)
+    expect(statistical.COUNTIF([null, '', 0], '')).to.equal(2)
+    expect(statistical.COUNTIF([null, '', 0], '=')).to.equal(1)
+    expect(statistical.COUNTIF([error.na, 1], error.na)).to.equal(1)
+    expect(statistical.COUNTIF(['a*b', 'aXb'], 'a~*b')).to.equal(1)
     expect(statistical.COUNTIF([undefined], '>1')).to.equal(0)
     expect(statistical.COUNTIF([error.na], '>1')).to.equal(0)
     expect(statistical.COUNTIF([1, null, 3, 'a', ''], '>1')).to.equal(1)
@@ -285,7 +299,7 @@ describe('Statistical', () => {
         ],
         '*'
       )
-    ).to.equal(6)
+    ).to.equal(3)
   })
 
   it('COUNTIFS', () => {
@@ -313,8 +327,9 @@ describe('Statistical', () => {
     ).to.equal(2)
     expect(statistical.COUNTIFS([1, null], '1', [2, null], '2')).to.equal(1)
     expect(statistical.COUNTIFS([1, null], '1', [null, 2], '2')).to.equal(0)
-    expect(statistical.COUNTIFS([1, null], '1', [null, 2], '*')).to.equal(1)
-    expect(statistical.COUNTIFS([1, null], '*', [null, 2], '*')).to.equal(2)
+    expect(statistical.COUNTIFS([1, null], '1', ['a', 2], '*')).to.equal(1)
+    expect(statistical.COUNTIFS([1, null], '*', [null, 2], '*')).to.equal(0)
+    expect(statistical.COUNTIFS([1, 2], '>0', [1, 2, 3], '>0')).to.equal(error.value)
     expect(statistical.COUNTIFS([[1], [null]], '1', [[2], [1]], '2')).to.equal(1)
   })
 
@@ -393,7 +408,12 @@ describe('Statistical', () => {
 
   it('FORECAST', () => {
     expect(statistical.FORECAST(30, [6, 7, 9, 15, 21], [20, 28, 31, 38, 40])).to.approximately(10.607253086419755, 1e-9)
-    expect(statistical.FORECAST(30, [6, 7, 'invalid', 15, 21], [20, 28, 31, 38, 40])).to.equal(error.value)
+    expect(statistical.FORECAST(30, [6, 7, 'left out', 15, 21], [20, 28, 31, 38, 40])).to.approximately(
+      11.193050193050194,
+      1e-9
+    )
+    expect(statistical.FORECAST(30, [6, 7], [20, 28, 31])).to.equal(error.na)
+    expect(statistical.FORECAST(30, [6, 7], [20, 20])).to.equal(error.div0)
   })
 
   it('FREQUENCY', () => {
@@ -589,8 +609,9 @@ describe('Statistical', () => {
     })
 
     it('should throw an error in case of malformed parameters', () => {
-      expect(statistical.LARGE([3, 5, 3], -3)).to.equal(error.value)
-      expect(statistical.LARGE([3, 5, 3], 4)).to.equal(error.value)
+      expect(statistical.LARGE([3, 5, 3], -3)).to.equal(error.num)
+      expect(statistical.LARGE([3, 5, 3], 4)).to.equal(error.num)
+      expect(statistical.LARGE([1, 2, 3], 1.5)).to.equal(2)
       expect(statistical.LARGE([1, 3, error.div0, 5, 4], 3)).to.equal(error.div0)
     })
 
@@ -661,10 +682,10 @@ describe('Statistical', () => {
 
   it('MAXIFS', () => {
     expect(statistical.MAXIFS([2, 4, 8, 16], [1, 4, 4, 1], '>2')).to.equal(8)
-    expect(statistical.MAXIFS([2, 4, 8, 16], [1, 4, 4, 1], '*')).to.equal(16)
+    expect(statistical.MAXIFS([2, 4, 8, 16], [1, 'a', 'b', 1], '*')).to.equal(8)
     expect(statistical.MAXIFS([2, 4, 8, 16], [1, 4, 4, 1], '>2', [1, 4, 4, 4], '>2')).to.equal(8)
     expect(statistical.MAXIFS([2, 4, 8, 16], [1, 2, 3, 4], '>2', [1, 1, 1, 1], '>2')).to.equal(0)
-    expect(statistical.MAXIFS([2, 4, 8, 16], [1, 2, 3, 4], '>2', [1, 1, 1, 1], '*')).to.equal(16)
+    expect(statistical.MAXIFS([2, 4, 8, 16], [1, 2, 3, 4], '>2', ['a', 'a', 'a', 'a'], '*')).to.equal(16)
   })
 
   it('MEDIAN', () => {
@@ -724,26 +745,22 @@ describe('Statistical', () => {
 
   it('MINIFS', () => {
     expect(statistical.MINIFS([2, 4, 8, 16], [1, 4, 4, 1], '>2')).to.equal(4)
-    expect(statistical.MINIFS([2, 4, 8, 16], [1, 4, 4, 1], '*')).to.equal(2)
+    expect(statistical.MINIFS([2, 4, 8, 16], [1, 'a', 'b', 1], '*')).to.equal(4)
     expect(statistical.MINIFS([2, 4, 8, 16], [1, 4, 4, 1], '>2', [4, 4, 4, 1], '>2')).to.equal(4)
     expect(statistical.MINIFS([2, 4, 8, 16], [1, 2, 3, 4], '>2', [1, 1, 1, 1], '>2')).to.equal(0)
-    expect(statistical.MINIFS([2, 4, 8, 16], [1, 2, 3, 4], '>2', [1, 1, 1, 1], '*')).to.equal(8)
+    expect(statistical.MINIFS([2, 4, 8, 16], [1, 2, 3, 4], '>2', ['a', 'a', 'a', 'a'], '*')).to.equal(8)
   })
 
   it('MODE.MULT', () => {
-    const data = [1, 2, 3, 4, 3, 2, 1, 2, 3, 5, 6, 1]
-    const modes = statistical.MODE.MULT(data)
-    expect(modes.length).to.equal(3)
-    expect(modes).to.contain(1)
-    expect(modes).to.contain(2)
-    expect(modes).to.contain(3)
-    expect(statistical.MODE.MULT([1, 2, 'invalid'])).to.equal(error.value)
+    expect(statistical.MODE.MULT([1, 2, 3, 4, 3, 2, 1, 2, 3, 5, 6, 1])).to.deep.equal([[1], [2], [3]])
+    expect(statistical.MODE.MULT([1, 2, 'text'])).to.equal(error.na)
   })
 
   it('MODE.SNGL', () => {
-    const data = [5.6, 4, 4, 3, 2, 4]
-    expect(statistical.MODE.SNGL(data)).to.equal(4)
-    expect(statistical.MODE.SNGL([1, 2, 'invalid'])).to.equal(error.value)
+    expect(statistical.MODE.SNGL([5.6, 4, 4, 3, 2, 4])).to.equal(4)
+    expect(statistical.MODE.SNGL([3, 1, 3, 1])).to.equal(3)
+    expect(statistical.MODE.SNGL([1, 2, 'text'])).to.equal(error.na)
+    expect(statistical.MODE([1, 2, 2])).to.equal(2)
   })
 
   it('NEGBINOM.DIST', () => {
@@ -799,7 +816,8 @@ describe('Statistical', () => {
     expect(statistical.PERCENTILE.EXC([1, 2, 3, 4], 0.8)).to.equal(4)
     expect(statistical.PERCENTILE.EXC([1, 2, 3, 4], 0.9)).to.equal(error.num)
     expect(statistical.PERCENTILE.EXC([1, 2, 3, 4], 1)).to.equal(error.num)
-    expect(statistical.PERCENTILE.EXC([1, 'invalid', 3, 4], 1)).to.equal(error.value)
+    expect(statistical.PERCENTILE.EXC([1, 'text', 3, 4], 1)).to.equal(error.num)
+    expect(statistical.PERCENTILE.EXC([1, 2, 3], 'invalid')).to.equal(error.value)
   })
 
   it('PERCENTILE.INC', () => {
@@ -816,7 +834,10 @@ describe('Statistical', () => {
     expect(statistical.PERCENTILE.INC([1, 2, 3, 4], 0.8)).to.approximately(3.4, 1e-9)
     expect(statistical.PERCENTILE.INC([1, 2, 3, 4], 0.9)).to.approximately(3.7, 1e-9)
     expect(statistical.PERCENTILE.INC([1, 2, 3, 4], 1)).to.equal(4)
-    expect(statistical.PERCENTILE.INC([1, 2, 'invalid', 4], 1)).to.equal(error.value)
+    expect(statistical.PERCENTILE.INC([1, 2, 'text', 4], 1)).to.equal(4)
+    expect(statistical.PERCENTILE.INC([1, 2], 1.1)).to.equal(error.num)
+    expect(statistical.PERCENTILE.INC([], 0.5)).to.equal(error.num)
+    expect(statistical.PERCENTILE([1, 2, 3], 0.5)).to.equal(2)
   })
 
   it('PERCENTRANK.EXC', () => {
@@ -851,11 +872,20 @@ describe('Statistical', () => {
 
   it('PERMUT', () => {
     expect(statistical.PERMUT(100, 3)).to.equal(970200)
+    expect(statistical.PERMUT(1000, 3)).to.equal(997002000)
+    expect(statistical.PERMUT(10.9, 2.9)).to.equal(90)
+    expect(statistical.PERMUT(5, 6)).to.equal(error.num)
+    expect(statistical.PERMUT(-1, 0)).to.equal(error.num)
+    expect(statistical.PERMUT(2147483647, 1)).to.equal(error.num)
+    expect(statistical.PERMUT(200, 100)).to.approximately(8.450550186924625e216, 1e204)
     expect(statistical.PERMUT(100, 'invalid')).to.equal(error.value)
   })
 
   it('PERMUTATIONA', () => {
     expect(statistical.PERMUTATIONA(3, 2)).to.equal(9)
+    expect(statistical.PERMUTATIONA(2.7, 3.9)).to.equal(8)
+    expect(statistical.PERMUTATIONA(10, 400)).to.equal(error.num)
+    expect(statistical.PERMUTATIONA(2, -1)).to.equal(error.num)
     expect(statistical.PERMUTATIONA('invalid', 2)).to.equal(error.value)
   })
 
@@ -906,7 +936,10 @@ describe('Statistical', () => {
       expect(statistical.QUARTILE.INC(data, 1)).to.approximately(3.5, 1e-9)
       expect(statistical.QUARTILE.INC(data, 2)).to.approximately(7.5, 1e-9)
       expect(statistical.QUARTILE.INC(data, 3)).to.approximately(9.25, 1e-9)
-      expect(statistical.QUARTILE.INC(data, 4)).to.equal(error.num)
+      expect(statistical.QUARTILE.INC(data, 4)).to.equal(12)
+      expect(statistical.QUARTILE.INC(data, 0)).to.equal(1)
+      expect(statistical.QUARTILE.INC(data, 5)).to.equal(error.num)
+      expect(statistical.QUARTILE(data, 4)).to.equal(12)
       expect(statistical.QUARTILE.INC(data, 'invalid')).to.equal(error.value)
     })
 
@@ -921,6 +954,8 @@ describe('Statistical', () => {
     expect(statistical.RANK.AVG(94, data)).to.equal(4)
     expect(statistical.RANK.AVG(88, data, 1)).to.equal(1)
     expect(statistical.RANK.AVG('invalid', data, 1)).to.equal(error.value)
+    expect(statistical.RANK.AVG(2, [1, 2, 2, 3])).to.equal(2.5)
+    expect(statistical.RANK.AVG(5, [1, 2])).to.equal(error.na)
   })
 
   it('RANK.EQ', () => {
@@ -929,6 +964,8 @@ describe('Statistical', () => {
     expect(statistical.RANK.EQ(data[4], data)).to.equal(4)
     expect(statistical.RANK.EQ(data[1], data, 1)).to.equal(3)
     expect(statistical.RANK.EQ('invalid', data, true)).to.equal(error.value)
+    expect(statistical.RANK.EQ(5, data)).to.equal(error.na)
+    expect(statistical.RANK(7, data)).to.equal(1)
   })
 
   it('ROW', () => {
@@ -1012,7 +1049,10 @@ describe('Statistical', () => {
 
   it('SMALL', () => {
     expect(statistical.SMALL([3, 4, 5, 2, 3, 4, 6, 4, 7], 4)).to.equal(4)
-    expect(statistical.SMALL([3, 4, 5, 2, 'invalid', 4, 6, 4, 7], 4)).to.equal(error.value)
+    expect(statistical.SMALL([3, 4, 5, 2, 'text', 4, 6, 4, 7], 4)).to.equal(4)
+    expect(statistical.SMALL([1, 2, 3], 1.5)).to.equal(1)
+    expect(statistical.SMALL([1, 2, 3], 4)).to.equal(error.num)
+    expect(statistical.SMALL([1, 2], error.na)).to.equal(error.na)
   })
 
   it('STANDARDIZE', () => {
@@ -1024,7 +1064,7 @@ describe('Statistical', () => {
   it('STDEV.P', () => {
     const data = [1345, 1301, 1368, 1322, 1310, 1370, 1318, 1350, 1303, 1299]
     expect(statistical.STDEV.P(data)).to.approximately(26.054558142482477, 1e-9)
-    expect(statistical.STDEV.P()).to.equal(error.num)
+    expect(statistical.STDEV.P()).to.equal(error.div0)
   })
 
   it('STDEV.S', () => {
@@ -1044,7 +1084,7 @@ describe('Statistical', () => {
     expect(statistical.STDEVPA(data)).to.approximately(26.054558142482477, 1e-9)
     const data2 = [2, 1, true, false, 'nope']
     expect(statistical.STDEVPA(data2)).to.approximately(0.7483314773547883, 1e-9)
-    expect(statistical.STDEVPA()).to.equal(error.num)
+    expect(statistical.STDEVPA()).to.equal(error.div0)
   })
 
   it('STEYX', () => {
@@ -1131,28 +1171,37 @@ describe('Statistical', () => {
 
   it('VAR.P', () => {
     expect(statistical.VAR.P(1, 2, 3, 4, 10, 10)).to.approximately(13.333333333333334, 1e-9)
-    expect(statistical.VAR.P(1, 2, 3, 4, false, true)).to.approximately(1.25, 1e-9)
-    expect(statistical.VAR.P(1, 2, 3, 4, 'count as zero', false, true)).to.approximately(1.25, 1e-9)
-    expect(statistical.VAR.P()).to.equal(error.num)
+    expect(statistical.VAR.P([1, 2, 3, 4, false, true])).to.approximately(1.25, 1e-9)
+    expect(statistical.VAR.P([1, 2, 3, 4, 'count as zero', false, true])).to.approximately(1.25, 1e-9)
+    expect(statistical.VAR.P()).to.equal(error.div0)
+    expect(statistical.VAR.P(5)).to.equal(0)
   })
 
   it('VAR.S', () => {
     expect(statistical.VAR.S(1, 2, 3, 4, 10, 10)).to.equal(16)
-    expect(statistical.VAR.S(1, 2, 3, 4, false, true)).to.approximately(1.6666666666666667, 1e-9)
-    expect(statistical.VAR.S(1, 2, 3, 4, 'count as zero', false, true)).to.approximately(1.6666666666666667, 1e-9)
+    expect(statistical.VAR.S([1, 2, 3, 4, false, true])).to.approximately(1.6666666666666667, 1e-9)
+    expect(statistical.VAR.S([1, 2, 3, 4, 'count as zero', false, true])).to.approximately(1.6666666666666667, 1e-9)
+  })
+
+  it('counts logical values given directly and refuses text', () => {
+    expect(statistical.VAR.S(1, 2, 3, 4, false, true)).to.approximately(2.166666666666667, 1e-9)
+    expect(statistical.VAR.S(1, 2, 'text')).to.equal(error.value)
+    expect(statistical.VAR.S(1)).to.equal(error.div0)
+    expect(statistical.STDEV(1, 3, 5)).to.equal(2)
+    expect(statistical.VAR(1, 3, 5)).to.equal(4)
   })
 
   it('VARA', () => {
     expect(statistical.VARA(1, 2, 3, 4, 10, 10)).to.equal(16)
     expect(statistical.VARA(1, 2, 3, 4, false, true)).to.approximately(2.166666666666667, 1e-9)
-    expect(statistical.VARA(1, 2, 3, 4, 'count as zero', false, true)).to.approximately(2.285714285714286, 1e-9)
+    expect(statistical.VARA([1, 2, 3, 4, 'count as zero', false, true])).to.approximately(2.285714285714286, 1e-9)
   })
 
   it('VARPA', () => {
     expect(statistical.VARPA(1, 2, 3, 4, 10, 10)).to.approximately(13.333333333333334, 1e-9)
     expect(statistical.VARPA(1, 2, 3, 4, false, true)).to.approximately(1.8055555555555556, 1e-9)
-    expect(statistical.VARPA(1, 2, 3, 4, 'count as zero', false, true)).to.approximately(1.959183673469388, 1e-9)
-    expect(statistical.VARPA()).to.equal(error.num)
+    expect(statistical.VARPA([1, 2, 3, 4, 'count as zero', false, true])).to.approximately(1.959183673469388, 1e-9)
+    expect(statistical.VARPA()).to.equal(error.div0)
   })
 
   it('WEIBULL.DIST', () => {

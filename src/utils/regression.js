@@ -1,6 +1,6 @@
 import * as error from './error.js'
-import { toRows } from './common.js'
-import { toLogical, toNumber } from './convert.js'
+import { parseBool, toRows } from './common.js'
+import { toNumber } from './convert.js'
 
 // Least squares for LINEST, LOGEST, TREND and GROWTH: a QR decomposition of the centred data that takes the longest
 // remaining variable first. As in Excel, a variable that is collinear with the ones taken before it is dropped: its
@@ -263,7 +263,7 @@ function flag(value, def) {
   if (value === undefined) {
     return def
   }
-  const logical = toLogical(value)
+  const logical = parseBool(value ?? false)
   if (logical instanceof Error) {
     throw logical
   }

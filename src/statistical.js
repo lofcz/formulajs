@@ -54,7 +54,7 @@ import {
 } from './utils/forecast-ets.js'
 import { deviations, numberPairs } from './utils/pairs.js'
 import { linest, predict } from './utils/regression.js'
-import { roundDecimals, to15Digits } from './utils/rounding.js'
+import { MIN_NORMAL, roundDecimals, to15Digits } from './utils/rounding.js'
 import { T } from './text.js'
 
 // The number of objects PERMUT and PERMUTATIONA take stays below this
@@ -2890,7 +2890,7 @@ export function TRIMMEAN(range, percent) {
     const mean = meanOf(numbers.sort((a, b) => a - b).slice(trim, numbers.length - trim))
 
     // A subnormal mean is 0 in Excel
-    return Math.abs(mean) < 2 ** -1022 ? 0 : mean
+    return Math.abs(mean) < MIN_NORMAL ? 0 : mean
   })
 }
 

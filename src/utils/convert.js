@@ -1,12 +1,12 @@
 import * as error from './error.js'
 import { parseDateTimeText } from './date-text.js'
+import { MIN_NORMAL } from './rounding.js'
 import { serialFromDate } from './serial.js'
 
 // How Excel converts a scalar argument. Every conversion returns an error object when it fails and passes a
 // received one on; undefined is an omitted argument, null an empty cell.
 
 const MAX_PLAIN_LENGTH = 20
-const MIN_NORMAL = 2 ** -1022
 
 /**
  * The text Excel makes of a number in a formula: 15 significant digits in plain decimal form, or in scientific

@@ -15,7 +15,7 @@ import {
   yieldOfPrice
 } from './utils/bond.js'
 import { isLeapYear, yearFraction } from './utils/day-count.js'
-import { roundDecimals } from './utils/rounding.js'
+import { MIN_NORMAL, roundDecimals, to15Digits } from './utils/rounding.js'
 import { dateFromSerial, parseSerial, serialFromDate } from './utils/serial.js'
 
 // Units per euro and the decimals of an amount in the currency
@@ -204,13 +204,9 @@ function isNearlyEqual(a, b) {
   return Math.abs(a - b) < 1e-12 * Math.max(1, Math.abs(a))
 }
 
-function toPrecision15(number) {
-  return Number(number.toPrecision(15))
-}
-
 // Rounded to a whole number after cleaning to 15 digits
 function roundHalfUp(number) {
-  const clean = Math.abs(toPrecision15(number))
+  const clean = Math.abs(to15Digits(number))
 
   return Math.sign(number) * (clean < 1e15 ? Math.floor(clean + 0.5) : clean)
 }
@@ -455,7 +451,7 @@ function bisectRate(npv, start) {
  */
 export function ACCRINT(issue, first_interest, settlement, rate, par, frequency, basis, calc_method) {
   calc_method =
-    typeof calc_method === 'string' ? error.value : calc_method === undefined || utils.parseBool(calc_method ?? false)
+    typeof calc_method === 'string' ? error.value : calc_method === undefined || utils.parseBool(calc_method)
   issue = requiredDate(issue)
   first_interest = requiredDate(first_interest)
   settlement = requiredDate(settlement)
@@ -537,7 +533,7 @@ export function AMORDEGRC(cost, purchased, first_period, salvage, period, rate, 
     return asset
   }
 
-  const life = toPrecision15(1 / asset.rate)
+  const life = to15Digits(1 / asset.rate)
 
   // Return error for a life that has no coefficient
   if (life <= 2) {
@@ -1006,7 +1002,7 @@ export function DOLLARDE(fractional_dollar, fraction) {
   // The numerator takes as many decimal places as the denominator has digits
   const places = Math.pow(10, Math.ceil(Math.log10(fraction)))
 
-  return Number((integer + ((fractional_dollar - integer) * places) / fraction).toPrecision(15))
+  return to15Digits(integer + ((fractional_dollar - integer) * places) / fraction)
 }
 
 /**
@@ -1047,7 +1043,7 @@ export function DOLLARFR(decimal_dollar, fraction) {
   // The numerator takes as many decimal places as the denominator has digits
   const places = Math.pow(10, Math.ceil(Math.log10(fraction)))
 
-  return Number((integer + ((decimal_dollar - integer) * fraction) / places).toPrecision(15))
+  return to15Digits(integer + ((decimal_dollar - integer) * fraction) / places)
 }
 
 /**
@@ -1121,7 +1117,7 @@ export function EUROCONVERT(number, source, target, full_precision, triangulatio
   }
 
   number = utils.parseNumber(number)
-  full_precision = utils.parseBool(full_precision ?? false)
+  full_precision = utils.parseBool(full_precision)
   const digits = triangulation_precision == null ? Infinity : utils.truncate(utils.parseNumber(triangulation_precision))
 
   const invalid = utils.anyError(number, source, target, full_precision, digits)
@@ -1641,7 +1637,7 @@ export function NPV(rate, ...args) {
   }
 
   // Excel takes a subnormal discount factor for 0
-  if (Math.abs(1 / (1 + rate)) < 2 ** -1022 || rate === -1) {
+  if (Math.abs(1 / (1 + rate)) < MIN_NORMAL || rate === -1) {
     return error.div0
   }
 
@@ -2395,7 +2391,7 @@ export function VDB(cost, salvage, life, start_period, end_period, factor, no_sw
   start_period = utils.parseNumber(start_period)
   end_period = utils.parseNumber(end_period)
   factor = factor === undefined ? 2 : utils.parseNumber(factor)
-  no_switch = utils.parseBool(no_switch ?? false)
+  no_switch = utils.parseBool(no_switch)
 
   const invalid = utils.anyError(cost, salvage, life, start_period, end_period, factor, no_switch)
   if (invalid) {

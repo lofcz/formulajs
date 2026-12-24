@@ -3,6 +3,7 @@ import * as error from './utils/error.js'
 import * as utils from './utils/common.js'
 import { besselI, besselJ, besselK, besselY } from './utils/bessel.js'
 import { toNumber, toStrictNumber, toText } from './utils/convert.js'
+import { to15Digits } from './utils/rounding.js'
 import { erf, erfc } from './utils/special-functions.js'
 import { convertUnit, resolveUnit } from './utils/units.js'
 
@@ -374,7 +375,7 @@ export function CONVERT(number, from_unit, to_unit) {
     const result = convertUnit(number, from, to)
 
     // Excel returns 15 significant digits
-    return Number.isFinite(result) ? Number(result.toPrecision(15)) + 0 : error.num
+    return Number.isFinite(result) ? to15Digits(result) + 0 : error.num
   })
 }
 

@@ -5,7 +5,6 @@ import {
   calculateByNumber,
   collectNumbers,
   isEmptyCell,
-  MIN_NORMAL,
   numberOf,
   product,
   rangeNumbers,
@@ -18,7 +17,7 @@ import { finite, readNumber, readStrictNumber } from './utils/arguments.js'
 import { toNumber, toStrictNumber, toText } from './utils/convert.js'
 import { determinant, inverse } from './utils/matrix.js'
 import { squarePairs } from './utils/pairs.js'
-import { roundDecimals, roundToMultiple } from './utils/rounding.js'
+import { MIN_NORMAL, roundDecimals, roundToMultiple } from './utils/rounding.js'
 
 // Angles beyond this are #NUM! in Excel
 const MAX_ANGLE = 2 ** 27

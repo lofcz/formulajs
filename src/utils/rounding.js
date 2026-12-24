@@ -1,3 +1,6 @@
+/** The smallest number with all its digits; Excel takes most results below it for 0. */
+export const MIN_NORMAL = 2 ** -1022
+
 /** Drops floating-point noise the way Excel does, by rounding to 15 significant digits. */
 export function to15Digits(number) {
   return number === 0 || !Number.isFinite(number) ? number : Number(number.toPrecision(15))

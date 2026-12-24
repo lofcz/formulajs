@@ -1,13 +1,10 @@
 import * as error from './error.js'
 import { catchError, toRows } from './common.js'
 import { serialFromLocalDate, toNumber } from './convert.js'
-import { to15Digits } from './rounding.js'
+import { MIN_NORMAL, to15Digits } from './rounding.js'
 
 // Calculations on lists of numbers, shared by the aggregate functions, SUBTOTAL and AGGREGATE. They throw the error
 // object; the exported functions return it by means of `aggregate`.
-
-/** The smallest number with all its digits; Excel takes most results below it for 0. */
-export const MIN_NORMAL = 2 ** -1022
 
 /** Result of a calculation, or the error it throws; a result beyond the range of numbers is #NUM!. */
 export function aggregate(calculate) {

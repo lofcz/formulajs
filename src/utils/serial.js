@@ -35,12 +35,6 @@ export function dateFromSerial(serial) {
   return [date.getUTCFullYear(), date.getUTCMonth() + 1, date.getUTCDate()]
 }
 
-export function isLastDayOfMonth(serial) {
-  const [year, month, day] = dateFromSerial(serial)
-
-  return day === daysInMonth(year, month)
-}
-
 /** The serial number, or #NUM! when it is outside the calendar. */
 export function checkSerial(serial) {
   return serial < 0 || serial >= MAX_SERIAL + 1 ? error.num : serial

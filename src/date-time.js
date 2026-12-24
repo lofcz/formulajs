@@ -160,6 +160,10 @@ function moveWorkdays(start_date, days, weekend, holidays) {
     return error.num
   }
 
+  if (holidays instanceof Error) {
+    return holidays
+  }
+
   const isWeekend = weekend instanceof Error ? error.num : parseWeekend(weekend)
 
   if (isWeekend instanceof Error) {

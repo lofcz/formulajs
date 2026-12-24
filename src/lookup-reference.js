@@ -14,11 +14,13 @@ import {
   newSize,
   num,
   searched,
+  searchedOrValue,
   single,
   to2D,
   transpose,
   vectorOf
 } from './utils/arrays.js'
+import { toNumber } from './utils/convert.js'
 import { LookupVector, sortCompare } from './utils/lookup-vector.js'
 
 /** Normalise a lookup value: errors propagate, blank looks up "". */
@@ -238,22 +240,21 @@ function chosenIndices(args, size) {
  * @param {*} args value1, value2, ... Value 1 is required, subsequent values are optional. 1 to 254 value arguments from which CHOOSE selects a value or an action to perform based on index_num. The arguments can be numbers, value references, defined names, formulas, functions, or text.
  * @returns
  */
-export function CHOOSE() {
-  if (arguments.length < 2) {
+export function CHOOSE(index_num, ...values) {
+  if (values.length === 0) {
     return error.na
   }
 
-  const index = arguments[0]
+  const index = toNumber(index_num)
 
-  if (index < 1 || index > 254) {
-    return error.value
+  if (index instanceof Error) {
+    return index
   }
 
-  if (arguments.length < index + 1) {
-    return error.value
-  }
+  const position = Math.trunc(index)
 
-  return arguments[index]
+  // a value that is empty or missing is 0
+  return position < 1 || position > values.length ? error.value : (values[position - 1] ?? 0)
 }
 
 /**
@@ -293,12 +294,12 @@ export function CHOOSEROWS(array, ...row_nums) {
 }
 
 /**
- * Returns the column number of a reference.
+ * Returns a column of an array. There are no references here: Excel's COLUMN gives the number of the column of one.
  *
  * Category: Lookup and reference
  *
  * @param {*} reference the value or range of values for which you want to return the column number.
- * @param {*} index
+ * @param {*} index The position of the column, from 0.
  * @returns
  */
 export function COLUMN(reference, index) {
@@ -314,11 +315,9 @@ export function COLUMN(reference, index) {
     return error.value
   }
 
-  if (reference.length === 0) {
-    return undefined
-  }
+  const rows = utils.toRows(reference)
 
-  return utils.toRows(reference).map((row) => [row[index]])
+  return index < rows[0].length ? rows.map((row) => [row[index]]) : error.ref
 }
 
 /**
@@ -592,7 +591,7 @@ export function LOOKUP(lookup_value, lookup_vector, result_vector) {
   }
 
   return utils.catchError(() => {
-    const lv = searched(lookup_vector, { allowsText: true })
+    const lv = searchedOrValue(lookup_vector)
     let keys
     let results
     if (result_vector === undefined && arguments.length < 3) {
@@ -607,7 +606,7 @@ export function LOOKUP(lookup_value, lookup_vector, result_vector) {
       }
     } else {
       keys = vectorOf(lv)
-      results = vectorOf(searched(result_vector, { allowsText: true }))
+      results = vectorOf(searchedOrValue(result_vector))
       if (!keys || !results) {
         throw error.na
       }
@@ -688,6 +687,31 @@ export function RANDARRAY(rows, columns, min, max, whole_number) {
     }
     return out
   })
+}
+
+/**
+ * Returns a row of an array. There are no references here: Excel's ROW gives the number of the row of one.
+ *
+ * Category: Lookup and reference
+ *
+ * @param {*} reference the value or range of values for which you want the row number.
+ * @param {*} index The position of the row, from 0.
+ * @returns
+ */
+export function ROW(reference, index) {
+  if (arguments.length !== 2) {
+    return error.na
+  }
+
+  if (index < 0) {
+    return error.num
+  }
+
+  if (!(reference instanceof Array) || typeof index !== 'number') {
+    return error.value
+  }
+
+  return reference[index] ?? error.ref
 }
 
 /**

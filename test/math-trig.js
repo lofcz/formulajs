@@ -1421,4 +1421,10 @@ describe('Math & Trig', () => {
     expect(mathTrig.SUMPRODUCT(null)).to.equal(error.value)
     expect(mathTrig.SUMPRODUCT([[null], [null]])).to.equal(0)
   })
+
+  it('gives no infinite numbers', () => {
+    expect(mathTrig.CEILING(5, 1e-320)).to.equal(5)
+    expect(mathTrig.FLOOR.MATH(-0.5, 1e-320)).to.equal(-0.5)
+    expect(mathTrig.SERIESSUM(0, -2, 1, 7)).to.equal(error.num)
+  })
 })

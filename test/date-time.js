@@ -327,4 +327,11 @@ describe('Date & Time', () => {
     expect(dateTime.DATE(10000, 1, error.na)).to.equal(error.na)
     expect(dateTime.DATE(-1, 1, 1)).to.equal(error.num)
   })
+
+  // recorded in Excel for holidays that are a range of two areas, which is #VALUE!
+  it('WORKDAY.INTL reports holidays that are an error before a wrong weekend', () => {
+    expect(dateTime.WORKDAY.INTL(43831, 5, 99, error.value)).to.equal(error.value)
+    expect(dateTime.WORKDAY.INTL(43831, 0, 99, error.value)).to.equal(43831)
+    expect(dateTime.WORKDAY.INTL(error.na, 5, 99, error.value)).to.equal(error.na)
+  })
 })

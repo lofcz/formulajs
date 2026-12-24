@@ -163,10 +163,16 @@ function complexNumbers(args) {
     throw args.length === 0 ? error.value : error.na
   }
 
-  return args
+  const numbers = args
     .filter((arg) => arg !== undefined)
     .flatMap((arg) => (Array.isArray(arg) ? arg.flat(Infinity).map((value) => value ?? null) : [arg]))
     .map(complex.parseComplex)
+
+  if (numbers.length === 0) {
+    throw error.value
+  }
+
+  return numbers
 }
 
 /**

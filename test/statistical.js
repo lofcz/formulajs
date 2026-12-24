@@ -436,6 +436,8 @@ describe('Statistical', () => {
     )
     expect(statistical.FORECAST(30, [6, 7], [20, 28, 31])).to.equal(error.na)
     expect(statistical.FORECAST(30, [6, 7], [20, 20])).to.equal(error.div0)
+    expect(statistical.FORECAST(5, 'a', 'a')).to.equal(error.div0)
+    expect(statistical.FORECAST(5, true, true)).to.equal(error.div0)
   })
 
   it('FREQUENCY', () => {
@@ -506,6 +508,7 @@ describe('Statistical', () => {
     expect(statistical.GAUSS('invalid')).to.equal(error.value)
     expect(statistical.GAUSS(1e-9)).to.equal(3.9894221259828555e-10)
     expect(statistical.GAUSS(1e-16)).to.approximately(3.9894228040143277e-17, 1e-31)
+    expect(statistical.GAUSS(-1e-16)).to.approximately(-3.9894228040143277e-17, 1e-31)
   })
 
   it('GEOMEAN', () => {
@@ -1030,59 +1033,6 @@ describe('Statistical', () => {
     expect(statistical.RANK.EQ('invalid', data, true)).to.equal(error.value)
     expect(statistical.RANK.EQ(5, data)).to.equal(error.na)
     expect(statistical.RANK(7, data)).to.equal(1)
-  })
-
-  it('ROW', () => {
-    expect(statistical.ROW()).to.equal(error.na)
-    expect(
-      statistical.ROW([
-        [1, 2],
-        [2, 3],
-        [2, 4]
-      ])
-    ).to.equal(error.na)
-    expect(
-      statistical.ROW(
-        [
-          [1, 2],
-          [2, 3],
-          [2, 4]
-        ],
-        -1
-      )
-    ).to.equal(error.num)
-    expect(statistical.ROW('hello', 1)).to.equal(error.value)
-    expect(
-      statistical.ROW(
-        [
-          [1, 2],
-          [2, 3],
-          [2, 4]
-        ],
-        0
-      )
-    ).to.eql([1, 2])
-    expect(
-      statistical.ROW(
-        [
-          [1, 2],
-          [2, 3],
-          [2, 4]
-        ],
-        2
-      )
-    ).to.eql([2, 4])
-    expect(
-      statistical.ROW(
-        [
-          [1, 2],
-          [2, 3],
-          [2, 4]
-        ],
-        3
-      )
-    ).to.not.exist
-    expect(statistical.ROW([], 3)).to.not.exist
   })
 
   it('RSQ', () => {

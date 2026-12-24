@@ -68,6 +68,10 @@ function stirlingError(x) {
 
 /** ln |Γ(x)|. */
 export function logGamma(x) {
+  // the product below would leave the range of numbers
+  if (x > 0 && x < 1e-300) {
+    return -Math.log(x)
+  }
   if (x < 0.5) {
     return Math.log(Math.PI / Math.abs(Math.sin(Math.PI * x))) - logGamma(1 - x)
   }

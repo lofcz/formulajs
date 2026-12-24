@@ -21,7 +21,7 @@ function numericGrid(v) {
       if (x instanceof Date) {
         return toNumber(x)
       }
-      if (typeof x !== 'number') {
+      if (typeof x !== 'number' || !Number.isFinite(x)) {
         throw error.value
       }
       return x

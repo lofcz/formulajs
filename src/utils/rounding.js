@@ -38,7 +38,10 @@ export function roundDecimals(number, decimals, round) {
   return number < 0 && rounded !== 0 ? -rounded : rounded
 }
 
-/** Rounds a number to a multiple of a positive significance with Math.floor or Math.ceil. */
+/**
+ * Rounds a number to a multiple of a positive significance with Math.floor or Math.ceil. A significance too small for the
+ * number leaves it as it is.
+ */
 export function roundToMultiple(number, significance, round) {
   if (significance === 0 || number === 0) {
     return 0
@@ -49,5 +52,7 @@ export function roundToMultiple(number, significance, round) {
     return number
   }
 
-  return to15Digits(round(to15Digits(number / significance)) * significance) + 0
+  const quotient = to15Digits(number / significance)
+
+  return Number.isFinite(quotient) ? to15Digits(round(quotient) * significance) + 0 : number
 }

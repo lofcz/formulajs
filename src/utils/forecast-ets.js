@@ -1,4 +1,5 @@
 import * as error from './error.js'
+import { average, max, median, min, sum } from './aggregate.js'
 import { toNumber as convert } from './convert.js'
 import { leastSquares } from './regression.js'
 import { normalQuantile } from './special-functions.js'
@@ -23,17 +24,13 @@ function isOmitted(value) {
 }
 
 const AGGREGATORS = {
-  1: (xs) => xs.reduce((a, b) => a + b, 0) / xs.length,
+  1: (xs) => average(xs, sum),
   2: (xs) => xs.length,
   3: (xs) => xs.length,
-  4: (xs) => xs.reduce((a, b) => Math.max(a, b)),
-  5: (xs) => {
-    const s = xs.slice().sort((a, b) => a - b)
-    const h = s.length >> 1
-    return s.length % 2 ? s[h] : (s[h - 1] + s[h]) / 2
-  },
-  6: (xs) => xs.reduce((a, b) => Math.min(a, b)),
-  7: (xs) => xs.reduce((a, b) => a + b, 0)
+  4: max,
+  5: median,
+  6: min,
+  7: sum
 }
 
 /**
@@ -67,7 +64,7 @@ export function prepareSeries(values, timeline, completion, aggregation) {
     if (typeof t !== 'number' && !(t instanceof Date)) {
       throw error.value
     }
-    const time = t instanceof Date ? toNumber(t) : t
+    const time = toNumber(t)
     const v = vs[i]
     if (v instanceof Error) {
       throw v

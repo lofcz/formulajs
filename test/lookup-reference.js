@@ -11,6 +11,10 @@ describe('Lookup Reference', () => {
     expect(lookup.CHOOSE(3, 'jima', 'jimb', 'jimc')).to.equal('jimc')
     expect(lookup.CHOOSE(2, 'jima')).to.equal(error.value)
     expect(lookup.CHOOSE(255, 'jima')).to.equal(error.value)
+    expect(lookup.CHOOSE('2.9', 'jima', 'jimb')).to.equal('jimb')
+    expect(lookup.CHOOSE('x', 'jima')).to.equal(error.value)
+    expect(lookup.CHOOSE(error.na, 'jima')).to.equal(error.na)
+    expect(lookup.CHOOSE(1, undefined)).to.equal(0)
   })
 
   describe('CHOOSECOLS', () => {
@@ -499,7 +503,7 @@ describe('Lookup Reference', () => {
         1
       )
     ).to.eql([[2], [3], [4]])
-    expect(typeof lookup.COLUMN([], 0)).to.equal('undefined')
+    expect(lookup.COLUMN([], 0)).to.equal(error.ref)
   })
 
   it('COLUMNS', () => {
@@ -1134,9 +1138,64 @@ describe('Lookup Reference', () => {
     it('should refuse a text as lookup_array, but search in a single number or cell', () => {
       expect(lookup.MATCH('x', 'x', 0)).to.equal(error.value)
       expect(lookup.MATCH(5, 'x', 0)).to.equal(error.value)
-      expect(lookup.MATCH(1, 5, 0)).to.equal(error.na)
+      expect(lookup.MATCH(5, 5, 0)).to.equal(error.na)
+      expect(lookup.VLOOKUP(5, 5, 1)).to.equal(error.na)
+      expect(lookup.HLOOKUP(5, true, 1)).to.equal(error.na)
       expect(lookup.MATCH('x', [['x']], 0)).to.equal(1)
     })
+  })
+
+  it('ROW', () => {
+    expect(lookup.ROW()).to.equal(error.na)
+    expect(
+      lookup.ROW([
+        [1, 2],
+        [2, 3],
+        [2, 4]
+      ])
+    ).to.equal(error.na)
+    expect(
+      lookup.ROW(
+        [
+          [1, 2],
+          [2, 3],
+          [2, 4]
+        ],
+        -1
+      )
+    ).to.equal(error.num)
+    expect(lookup.ROW('hello', 1)).to.equal(error.value)
+    expect(
+      lookup.ROW(
+        [
+          [1, 2],
+          [2, 3],
+          [2, 4]
+        ],
+        0
+      )
+    ).to.eql([1, 2])
+    expect(
+      lookup.ROW(
+        [
+          [1, 2],
+          [2, 3],
+          [2, 4]
+        ],
+        2
+      )
+    ).to.eql([2, 4])
+    expect(
+      lookup.ROW(
+        [
+          [1, 2],
+          [2, 3],
+          [2, 4]
+        ],
+        3
+      )
+    ).to.equal(error.ref)
+    expect(lookup.ROW([], 3)).to.equal(error.ref)
   })
 
   it('ROWS', () => {

@@ -256,13 +256,22 @@ export function arraysOf(values) {
   return values.map(to2D)
 }
 
-/** An array to search. An argument left out is #VALUE!, as is a text for VLOOKUP, HLOOKUP and MATCH. */
-export function searched(v, { allowsText = false } = {}) {
-  if (v instanceof Error) {
-    throw v
-  }
-  if (v === undefined || (!allowsText && typeof v === 'string' && toNumber(v) instanceof Error)) {
-    throw error.value
+/** An array to search for LOOKUP, which also takes a single value for one. */
+export function searchedOrValue(v) {
+  if (v instanceof Error || v === undefined) {
+    throw v ?? error.value
   }
   return to2D(v)
+}
+
+/** An array to search for VLOOKUP, HLOOKUP and MATCH: nothing is found in a number, and a text is #VALUE!. */
+export function searched(v) {
+  if (Array.isArray(v)) {
+    return to2D(v)
+  }
+  const number = v === undefined ? error.value : toNumber(v)
+  if (number instanceof Error) {
+    throw number
+  }
+  return [[null]]
 }

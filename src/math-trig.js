@@ -1395,7 +1395,7 @@ export function SERIESSUM(x, n, m, coefficients) {
     result += list[i] * x ** (n + i * m)
   }
 
-  return result
+  return Number.isFinite(result) ? result : error.num
 }
 
 /**

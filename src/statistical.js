@@ -1136,13 +1136,9 @@ export function FORECAST(x, known_ys, known_xs) {
     return target
   }
 
-  return paired(known_ys, known_xs, 0, ({ n, mean1, mean2, squares2, products }) => {
-    if (n === 0) {
-      return error.na
-    }
-
-    return squares2 === 0 ? error.div0 : mean1 + (products / squares2) * (target - mean2)
-  })
+  return paired(known_ys, known_xs, 1, ({ mean1, mean2, squares2, products }) =>
+    squares2 === 0 ? error.div0 : mean1 + (products / squares2) * (target - mean2)
+  )
 }
 
 /**
@@ -1477,7 +1473,7 @@ export function GAUSS(z) {
     z = numberOf(z)
 
     // Excel takes the difference, GAUSS(1E-9) is 3.98942212598E-10, and the exact value where nothing is left of it
-    return normalCdf(z) - 0.5 || erf(z / Math.SQRT2) / 2
+    return Math.sign(z) * (normalCdf(Math.abs(z)) - 0.5) || erf(z / Math.SQRT2) / 2
   })
 }
 
@@ -2406,35 +2402,6 @@ RANK.AVG = function (number, ref, order) {
  */
 RANK.EQ = function (number, ref, order) {
   return aggregate(() => rankIn(number, ref, order).better + 1)
-}
-
-/**
- * Returns the row number of a reference.
- *
- * Category: Lookup and reference
- *
- * @param {*} reference the value or range of values for which you want the row number.
- * @param {*} index
- * @returns
- */
-export function ROW(reference, index) {
-  if (arguments.length !== 2) {
-    return error.na
-  }
-
-  if (index < 0) {
-    return error.num
-  }
-
-  if (!(reference instanceof Array) || typeof index !== 'number') {
-    return error.value
-  }
-
-  if (reference.length === 0) {
-    return undefined
-  }
-
-  return reference[index]
 }
 
 /**
